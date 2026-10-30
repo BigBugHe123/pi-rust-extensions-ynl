@@ -8,6 +8,23 @@ const EXTENSIONS: &[Extension] = &[
     ("compactor", pi_ext_compactor::main),
     ("observational-memory", pi_ext_observational_memory::main),
     ("subscription-router", pi_ext_subscription_router::main),
+    ("lens", pi_ext_lens::main),
+    ("typesafe", pi_ext_typesafe::main),
+    ("background-tasks", pi_ext_background_tasks::main),
+    ("goal", pi_ext_goal::main),
+    ("rewind", pi_ext_rewind::main),
+    ("ssh", pi_ext_ssh::main),
+    ("iterm2", pi_ext_iterm2::main),
+    ("ollama", pi_ext_ollama::main),
+    ("statusline", pi_ext_statusline::main),
+    ("ask-user-question", pi_ext_ask_user_question::main),
+    ("subagents", pi_ext_subagents::main),
+    ("todo", pi_ext_todo::main),
+    ("hooks", pi_ext_hooks::main),
+    ("claude-marketplace", pi_ext_claude_marketplace::main),
+    ("context-include", pi_ext_context_include::main),
+    ("web-search", pi_ext_web_search::main),
+    ("chrome", pi_ext_chrome::main),
 ];
 
 fn main() -> ExitCode {
