@@ -30,6 +30,19 @@
       ]
     },
     {
+      "name": "chrome",
+      "displayName": "Chrome",
+      "description": "Control Chrome through the DevTools Protocol with session authorization.",
+      "version": "0.1.0",
+      "args": [
+        "chrome"
+      ],
+      "tags": [
+        "browser",
+        "automation"
+      ]
+    },
+    {
       "name": "claude-marketplace",
       "displayName": "Claude Marketplace",
       "description": "Add Claude Code plugin marketplaces and install their commands, skills, agents, hooks, and MCP servers into pi.",
@@ -204,6 +217,19 @@
         "evaluation",
         "api",
         "tui"
+      ]
+    },
+    {
+      "name": "web-search",
+      "displayName": "Web Search",
+      "description": "Search the web and read URLs with model-native and search providers.",
+      "version": "0.1.0",
+      "args": [
+        "web-search"
+      ],
+      "tags": [
+        "web",
+        "search"
       ]
     }
   ]
