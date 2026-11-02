@@ -24,6 +24,7 @@ const EXTENSIONS: &[Extension] = &[
     ("permissions", pi_ext_permissions::main),
     ("claude-marketplace", pi_ext_claude_marketplace::main),
     ("context-include", pi_ext_context_include::main),
+    ("deferred", pi_ext_deferred::main),
     ("web-search", pi_ext_web_search::main),
     ("chrome", pi_ext_chrome::main),
 ];
