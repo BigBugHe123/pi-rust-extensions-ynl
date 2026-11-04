@@ -29,6 +29,7 @@ const EXTENSIONS: &[Extension] = &[
     ("chrome", pi_ext_chrome::main),
     ("compact-tui", pi_ext_compact_tui::main),
     ("tool-results", pi_ext_tool_results::main),
+    ("workflows", pi_ext_workflows::main),
 ];
 
 fn main() -> ExitCode {
