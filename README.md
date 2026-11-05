@@ -57,7 +57,7 @@ For example, `pi install marketplace:todo`. You can also open `/extensions` in t
 | Extension | Description |
 | --- | --- |
 | [`ollama`](extensions/ollama/README.md) | Discovers models from a local Ollama, registers the `ollama` provider, and manages models with `/ollama`. |
-| [`subscription-router`](extensions/subscription-router/README.md) | Several ChatGPT Codex and Anthropic subscription accounts as provider slots, quota-aware slot selection, 429 failover, and `router/<profile>` virtual models. |
+| [`subscription-router`](extensions/subscription-router/README.md) | Several ChatGPT Codex and Anthropic subscription accounts behind one provider, picked per request (manual, fill, threshold, or balance), with failover, Codex usage resets, fallback to other providers, and `router/<profile>` virtual models. |
 
 ### Claude Code and Codex
 
