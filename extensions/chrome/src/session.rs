@@ -79,10 +79,10 @@ pub async fn grant(chrome: &Arc<Chrome>, host: &Host, grant: Grant, action: &str
 
 /// Locks the tools and closes this session's tabs. `action` is `revoked` or `expired`.
 pub async fn lock(chrome: &Chrome, host: &Host, action: &str) -> Result<()> {
-    let previous = std::mem::take(&mut *chrome.grant.lock().expect("grant"));
+    let previous = std::mem::replace(&mut *chrome.grant.lock().expect("grant"), Grant::Locked);
     chrome.generation.fetch_add(1, Ordering::SeqCst);
     apply_tools(host, false).await?;
-    if previous != Grant::Locked {
+    if previous != Grant::Locked || action == "revoked" {
         record(host, Grant::Locked, action).await;
     }
     update_status(host, chrome).await;
@@ -109,32 +109,32 @@ async fn expiry_timer(chrome: Arc<Chrome>, host: Host, generation: u64) {
     }
 }
 
-/// `session_start`: a `/reload` restores a valid grant of the same session. Other reasons reset all
-/// session state, so an old expiry timer or tab cannot act in the new session.
+/// Restores the current session's last explicit permission change.
 pub async fn start(chrome: &Arc<Chrome>, host: &Host, reason: &str) -> Result<()> {
     let _ = chrome.reload_config(host).await;
-    if reason == "reload" {
-        let changes = host
-            .entries_of::<ToolChange>(ENTRY_TYPE)
-            .await
-            .unwrap_or_default();
-        let session_id = host.snapshot().and_then(|s| s.session_id.clone());
-        let restored = changes
-            .last()
-            .map(|c| c.restorable(session_id.as_deref(), SystemTime::now()))
-            .unwrap_or_default();
-        if restored != Grant::Locked {
-            return grant(chrome, host, restored, "").await;
-        }
+    if reason != "reload" {
+        chrome.set_background(None);
+        chrome.snapshots.lock().expect("snapshots").clear();
+        let _ = tokio::time::timeout(Duration::from_millis(1_500), chrome.close_owned()).await;
     }
-    *chrome.grant.lock().expect("grant") = Grant::Locked;
-    chrome.generation.fetch_add(1, Ordering::SeqCst);
-    chrome.set_background(None);
-    chrome.snapshots.lock().expect("snapshots").clear();
-    let _ = tokio::time::timeout(Duration::from_millis(1_500), chrome.close_owned()).await;
-    apply_tools(host, false).await?;
-    update_status(host, chrome).await;
-    Ok(())
+    let session_id = host.snapshot().and_then(|s| s.session_id.clone());
+    let restored = host
+        .entries_of::<ToolChange>(ENTRY_TYPE)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .rev()
+        .find(|change| session_id.is_some() && change.session_id == session_id)
+        .map(|change| change.restorable(session_id.as_deref(), SystemTime::now()))
+        .unwrap_or_default();
+    if restored == Grant::Locked {
+        *chrome.grant.lock().expect("grant") = Grant::Locked;
+        chrome.generation.fetch_add(1, Ordering::SeqCst);
+        apply_tools(host, false).await?;
+        update_status(host, chrome).await;
+        return Ok(());
+    }
+    grant(chrome, host, restored, "").await
 }
 
 /// `session_shutdown`: closes this session's tabs, and the managed Chrome when this process started it.

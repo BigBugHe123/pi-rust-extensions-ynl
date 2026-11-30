@@ -99,7 +99,7 @@ pub fn extension() -> Extension {
         (chrome.clone(), chrome.clone(), chrome.clone(), chrome);
     ext.command(
         "chrome",
-        "Authorize and manage Chrome control",
+        "Disable or manage Chrome control",
         move |args, ctx: CommandCtx| command::run(on_command.clone(), args, ctx.host().clone()),
     )
     .completions("chrome", |prefix, _host| command::complete(prefix))
