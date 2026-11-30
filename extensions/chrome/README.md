@@ -43,7 +43,7 @@ With no `targetId`, `urlIncludes`, or `titleIncludes`, a tool uses the session's
 
 Input tools accept `includeSnapshot` and `maxElements` to return a new snapshot after the action.
 
-Background mode is on by default. In background mode, new tabs open in the background, and the extension blocks `chrome_tab activate`, `Page.bringToFront`, and `Target.activateTarget`.
+Background mode is off by default. When enabled, new tabs open in the background, and the extension blocks `chrome_tab activate`, `Page.bringToFront`, and `Target.activateTarget`. Page tools can still work on the target tab, including navigation and snapshots.
 
 Default screenshots go to `<cwd>/.pi/chrome-screenshots/<epoch-ms>.<format>`. The extension deletes default-folder captures older than `retentionDays` (default 7) and keeps the newest 20. It deletes only files whose names it made. It does not prune explicit paths.
 
@@ -54,7 +54,7 @@ Default screenshots go to `<cwd>/.pi/chrome-screenshots/<epoch-ms>.<format>`. Th
 - `disable`: disables Chrome tools for this session and closes its tabs.
 - `authorize [duration]`: re-enables Chrome tools after confirmation.
 - `doctor`: config paths, project trust, endpoint, Chrome version, authorization, background mode, session tabs.
-- `background on|off|toggle|status`: applies to this session.
+- `background on|off|toggle|status`: applies to this session. After turning it off, use `chrome_tab activate` or pass `background: false` to a page tool to focus an existing tab.
 - `launch`: connects, or starts the managed profile.
 - `config`: select the global or project scope, then select a key and type a new value. An empty value removes the key.
 
@@ -71,7 +71,7 @@ Global: `<agentDir>/ext/chrome.json`. Project: `<cwd>/.pi/ext/chrome.json`. Proj
 | `userDataDir` | `<agentDir>/ext/chrome/profile` | Managed profile folder. |
 | `headless` | `false` | Start the managed Chrome with `--headless=new`. |
 | `extraArgs` | `[]` | More Chrome arguments. |
-| `background` | `true` | Background mode at session start. |
+| `background` | `false` | Background mode at session start. |
 | `defaultAuthorizeMinutes` | `15` | Duration for `/chrome authorize` with no argument. `0` means until revoked. |
 | `closeOnExit` | `true` | Close the managed Chrome at quit. |
 

@@ -64,13 +64,13 @@ async fn session_switch_resets_grant_and_tabs() {
     pi.initialize(agent.path()).await;
     pi.event("session_start", json!({ "reason": "startup" }))
         .await;
-    pi.command("background off").await;
+    pi.command("background on").await;
     pi.tool(
         "chrome_tab",
         json!({ "action": "new", "url": "https://a.dev" }),
     )
     .await;
-    assert_eq!(fake.calls_of("Target.activateTarget").len(), 1);
+    assert!(fake.calls_of("Target.activateTarget").is_empty());
 
     pi.session_id = "s2".to_owned();
     pi.event("session_start", json!({ "reason": "new" })).await;
@@ -86,7 +86,7 @@ async fn session_switch_resets_grant_and_tabs() {
     assert_eq!(
         fake.calls_of("Target.activateTarget").len(),
         1,
-        "background resets to on"
+        "background resets to off"
     );
     pi.finish().await;
 }

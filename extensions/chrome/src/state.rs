@@ -126,7 +126,7 @@ impl Chrome {
                 .config(host)
                 .await
                 .map(|c| c.background)
-                .unwrap_or(true),
+                .unwrap_or(false),
         }
     }
 

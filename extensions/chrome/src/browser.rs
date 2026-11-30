@@ -253,7 +253,13 @@ mod tests {
         let config = Config::resolve(file, Path::new("/s"));
         let args = launch_args(&config, Some("https://example.com"));
         assert_eq!(args[0], "--remote-debugging-port=9333");
-        assert_eq!(args[1], "--user-data-dir=/s/profile");
+        assert_eq!(
+            args[1],
+            format!(
+                "--user-data-dir={}",
+                Path::new("/s").join("profile").display()
+            )
+        );
         assert!(args.contains(&"--headless=new".to_owned()));
         assert_eq!(args.last().unwrap(), "https://example.com");
     }

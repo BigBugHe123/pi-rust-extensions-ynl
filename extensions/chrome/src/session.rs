@@ -15,7 +15,9 @@ pub const PRIMER: &str = "The chrome_* tools are authorized for this session. Wi
 chrome_tab list), urlIncludes, or titleIncludes, a tool uses this session's own tab; do not change the user's \
 other tabs unless the user asks. Get element uids with chrome_snapshot or chrome_find, then target elements by \
 uid (preferred), CSS selector, or viewport x/y. background=false brings the tab to the front when background \
-mode is off.";
+mode is off. Use the target tab directly for navigation, snapshots, screenshots, and page input. \
+If background mode blocks activation, continue with page tools whenever possible. Ask the user to run \
+/chrome background off only when the task requires foreground activation.";
 
 pub async fn apply_tools(host: &Host, authorized: bool) -> Result<()> {
     let active = host.active_tools().await?;

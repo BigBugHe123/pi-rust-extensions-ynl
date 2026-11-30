@@ -187,7 +187,7 @@ async fn background(chrome: &Chrome, host: &Host, arg: &str) -> Result<()> {
     let text = if next {
         "Background mode is on: new tabs open in the background and tools do not focus tabs."
     } else {
-        "Background mode is off: new tabs open in the front, and background=false focuses a tab."
+        "Background mode is off. Use chrome_tab activate or pass background=false to a page tool to focus an existing tab."
     };
     host.notify_info(text).await
 }

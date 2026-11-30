@@ -115,7 +115,7 @@ async fn default_session_drives_chrome_over_cdp() {
     );
     assert_eq!(
         fake.calls_of("Target.createTarget")[0]["params"]["background"],
-        true
+        false
     );
 
     let result = pi.tool("chrome_snapshot", json!({})).await;
@@ -190,6 +190,7 @@ async fn default_session_drives_chrome_over_cdp() {
         text(&result).contains("USER\tUser tab") && text(&result).contains("T1\t[session]"),
         "{result}"
     );
+    pi.command("background on").await;
     let result = pi
         .tool(
             "chrome_tab",
@@ -211,6 +212,24 @@ async fn default_session_drives_chrome_over_cdp() {
     assert!(
         fake.calls_of("Target.activateTarget").is_empty()
             && fake.calls_of("Page.bringToFront").is_empty()
+    );
+
+    let result = pi
+        .tool("chrome_snapshot", json!({ "targetId": "T1" }))
+        .await;
+    assert_ne!(result["isError"], true);
+
+    pi.command("background off").await;
+    let result = pi
+        .tool(
+            "chrome_tab",
+            json!({ "action": "activate", "targetId": "T1" }),
+        )
+        .await;
+    assert_ne!(result["isError"], true);
+    assert_eq!(
+        fake.calls_of("Target.activateTarget")[0]["params"]["targetId"],
+        "T1"
     );
 
     pi.command("revoke").await;

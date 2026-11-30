@@ -134,7 +134,9 @@ pub async fn tab(chrome: Arc<Chrome>, args: TabArgs, ctx: ToolCtx) -> Result<Too
             Ok(ToolResult::text(text).details(json!({ "targetId": id })))
         }
         "activate" if background => {
-            bail!("Background mode is on. Ask the user to run /chrome background off.")
+            bail!(
+                "Background mode is on and blocks tab activation. Continue with the targetId in page tools when the task can run in the background."
+            )
         }
         "activate" => {
             let id = existing_tab(&chrome, &ctx, &args.sel).await?;
