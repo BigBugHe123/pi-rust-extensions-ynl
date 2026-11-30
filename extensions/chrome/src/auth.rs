@@ -6,13 +6,13 @@ use serde::{Deserialize, Serialize};
 pub const ENTRY_TYPE: &str = "pi-chrome-tool-change";
 const MAX_MINUTES: u64 = 7 * 24 * 60;
 pub const NOT_AUTHORIZED: &str =
-    "Chrome is not authorized for this session. Ask the user to run /chrome authorize.";
+    "Chrome is disabled for this session. Ask the user to run /chrome authorize to re-enable it.";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Grant {
-    #[default]
     Locked,
     Until(SystemTime),
+    #[default]
     Indefinite,
 }
 

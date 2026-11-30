@@ -45,13 +45,13 @@ async fn setup() -> Setup {
 #[tokio::test]
 async fn locked_session_hides_tools_and_blocks_calls_without_network() {
     let Setup { mut pi, fake, .. } = setup().await;
+    pi.command("disable").await;
     assert_eq!(pi.active, ["read", "bash"]);
     assert_eq!(pi.chrome_active(), 0);
     let result = pi
         .tool("chrome_navigate", json!({ "url": "https://example.com" }))
         .await;
     assert_eq!(result["isError"], true);
-    assert!(text(&result).starts_with("Chrome is not authorized for this session."));
     assert_eq!(text(&result), NOT_AUTHORIZED);
     assert_eq!(fake.http_hits.load(Ordering::SeqCst), 0);
     assert!(fake.methods().is_empty());
@@ -71,6 +71,7 @@ async fn locked_session_hides_tools_and_blocks_calls_without_network() {
 #[tokio::test]
 async fn declined_confirm_keeps_tools_locked() {
     let Setup { mut pi, fake, .. } = setup().await;
+    pi.command("disable").await;
     pi.confirm = false;
     pi.command("authorize 15m").await;
     assert_eq!(pi.chrome_active(), 0);
@@ -80,22 +81,13 @@ async fn declined_confirm_keeps_tools_locked() {
 }
 
 #[tokio::test]
-async fn authorized_session_drives_chrome_over_cdp() {
+async fn default_session_drives_chrome_over_cdp() {
     let Setup {
         mut pi, fake, cwd, ..
     } = setup().await;
-    pi.command("authorize 30m").await;
     assert_eq!(pi.chrome_active(), TOOL_NAMES.len());
     assert!(pi.active.contains(&"read".to_owned()));
-    let entry = pi.branch.last().unwrap();
-    assert_eq!(entry["customType"], "pi-chrome-tool-change");
-    assert_eq!(
-        (
-            entry["data"]["action"].as_str(),
-            entry["data"]["sessionId"].as_str()
-        ),
-        (Some("authorized"), Some("s1"))
-    );
+    assert!(pi.branch.is_empty());
     let reply = pi
         .event(
             "before_agent_start",
@@ -245,7 +237,6 @@ async fn remote_websocket_url_is_refused() {
         "ws://evil.example:{}/devtools/browser/fake-1",
         fake.http_port
     ));
-    pi.command("authorize 30m").await;
     let result = pi
         .tool("chrome_navigate", json!({ "url": "https://example.com" }))
         .await;
@@ -260,15 +251,15 @@ async fn remote_websocket_url_is_refused() {
 }
 
 #[tokio::test]
-async fn reload_restores_grant_of_same_session_only() {
+async fn reload_restores_disabled_state_of_same_session_only() {
     let Setup { mut pi, .. } = setup().await;
-    pi.command("authorize indefinite").await;
+    pi.command("disable").await;
     let branch = pi.branch.clone();
     pi.finish().await;
 
     let fake = FakeCdp::start().await;
     let (agent, cwd) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    for (session, expected) in [("s1", TOOL_NAMES.len()), ("s2", 0)] {
+    for (session, expected) in [("s1", 0), ("s2", TOOL_NAMES.len())] {
         let mut pi = Pi::start(extension(), cwd.path());
         pi.session_id = session.to_owned();
         pi.branch = branch.clone();
@@ -287,10 +278,10 @@ async fn completions_offer_subcommands_and_durations() {
     let reply = pi
         .request(
             "command.complete",
-            json!({ "name": "chrome", "prefix": "au", "ctx": pi.ctx() }),
+            json!({ "name": "chrome", "prefix": "di", "ctx": pi.ctx() }),
         )
         .await;
-    assert_eq!(reply["result"][0]["value"], "authorize");
+    assert_eq!(reply["result"][0]["value"], "disable");
     let reply = pi
         .request(
             "command.complete",

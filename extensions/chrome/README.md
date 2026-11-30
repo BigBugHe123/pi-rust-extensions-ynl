@@ -2,18 +2,18 @@
 
 Created 2026-10-30. Last updated 2026-11-04.
 
-Controls Google Chrome from pi through the Chrome DevTools Protocol (CDP) over a WebSocket. The extension connects to a Chrome that listens on a remote debugging port. If no Chrome answers, it can start Chrome with a managed profile. The tools work only after the user authorizes them for the session.
+Controls Google Chrome from pi through the Chrome DevTools Protocol (CDP) over a WebSocket. The extension connects to a Chrome that listens on a remote debugging port. If no Chrome answers, it can start Chrome with a managed profile. The tools are available by default.
 
 Tool and parameter names follow the upstream `pi-chrome` package. The upstream package uses a companion Chrome extension and a loopback bridge. This crate uses CDP directly, so it needs no Chrome extension.
 
 ## Authorization
 
-- At `session_start`, the extension removes all `chrome_*` tools from the active tool set.
+- At session start, all `chrome_*` tools are active by default, including in non-interactive sessions.
 - `/chrome authorize [15m|30m|2h|<minutes>|indefinite]` asks for confirmation, then adds the tools. The default comes from `defaultAuthorizeMinutes`. The maximum is 7 days.
-- `/chrome revoke`, or the end of the time limit, removes the tools and closes the tabs that this session opened.
+- `/chrome disable` (also available as `/chrome revoke`), or the end of the time limit, removes the tools and closes the tabs that this session opened.
 - A tool call in a locked session returns an error and opens no connection.
 - Without an interactive UI, `/chrome authorize` fails and the tools stay locked.
-- Each change writes a `pi-chrome-tool-change` session entry. After `/reload`, a grant that is still valid comes back only in the session that wrote it.
+- Each change writes a `pi-chrome-tool-change` session entry. Explicit permission changes persist when the same session reloads or resumes. New and forked sessions start with Chrome tools enabled.
 - While authorized, `before_agent_start` adds the system prompt section `chrome-profile-bridge`. It states the rules the tool schemas share: the default tab, the `targetId`, `urlIncludes`, and `titleIncludes` selectors, element targets (`uid`, `selector`, `x`/`y`), and `background`.
 - The status bar shows `● Chrome · <time> left`.
 
@@ -51,8 +51,8 @@ Default screenshots go to `<cwd>/.pi/chrome-screenshots/<epoch-ms>.<format>`. Th
 
 `/chrome` opens a menu. Subcommands:
 
-- `authorize [duration]`
-- `revoke`
+- `disable`: disables Chrome tools for this session and closes its tabs.
+- `authorize [duration]`: re-enables Chrome tools after confirmation.
 - `doctor`: config paths, project trust, endpoint, Chrome version, authorization, background mode, session tabs.
 - `background on|off|toggle|status`: applies to this session.
 - `launch`: connects, or starts the managed profile.
