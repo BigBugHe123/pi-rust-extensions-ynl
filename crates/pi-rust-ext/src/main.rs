@@ -28,6 +28,7 @@ const EXTENSIONS: &[Extension] = &[
     ("deferred", pi_ext_deferred::main),
     ("web-search", pi_ext_web_search::main),
     ("chrome", pi_ext_chrome::main),
+    ("computer-use", pi_ext_computer_use::main),
     ("compact-tui", pi_ext_compact_tui::main),
     ("tool-results", pi_ext_tool_results::main),
     ("workflows", pi_ext_workflows::main),

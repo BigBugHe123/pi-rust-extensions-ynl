@@ -814,6 +814,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pi-ext-computer-use"
+version = "0.5.27"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "pi-ext-sdk",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "pi-ext-context-include"
 version = "0.5.27"
 dependencies = [
@@ -1129,6 +1144,7 @@ dependencies = [
  "pi-ext-claude-marketplace",
  "pi-ext-compact-tui",
  "pi-ext-compactor",
+ "pi-ext-computer-use",
  "pi-ext-context-include",
  "pi-ext-deferred",
  "pi-ext-e2e",

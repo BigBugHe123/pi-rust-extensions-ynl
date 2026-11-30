@@ -70,6 +70,19 @@
       ]
     },
     {
+      "name": "computer-use",
+      "displayName": "Computer Use",
+      "description": "Observe desktop windows and send keyboard and pointer input.",
+      "version": "0.5.27",
+      "args": [
+        "computer-use"
+      ],
+      "tags": [
+        "desktop",
+        "automation"
+      ]
+    },
+    {
       "name": "context-include",
       "displayName": "Context Include",
       "description": "Expand @path.md lines in AGENTS.md context files into an extra system prompt section.",

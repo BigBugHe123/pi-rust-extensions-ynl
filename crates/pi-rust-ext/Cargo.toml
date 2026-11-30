@@ -35,6 +35,7 @@ pi-ext-context-include = { path = "../../extensions/context-include" }
 pi-ext-deferred = { path = "../../extensions/deferred" }
 pi-ext-web-search = { path = "../../extensions/web-search" }
 pi-ext-chrome = { path = "../../extensions/chrome" }
+pi-ext-computer-use = { path = "../../extensions/computer-use" }
 pi-ext-compact-tui = { path = "../../extensions/compact-tui" }
 pi-ext-tool-results = { path = "../../extensions/tool-results" }
 pi-ext-workflows = { path = "../../extensions/workflows" }

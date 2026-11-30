@@ -84,6 +84,7 @@ fn desktop_cached_query_rejects_an_unknown_state() {
         return;
     }
     let output = run(
+        "computer-use",
         "search_ui",
         json!({"stateId":"missing-state", "text":"example"}),
     );
