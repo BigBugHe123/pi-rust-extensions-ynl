@@ -9,12 +9,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [lib]
-crate-type = ["cdylib", "rlib"]
-
-[[bin]]
-name = "pi-ext-typesafe"
-path = "src/main.rs"
-required-features = ["standalone"]
+crate-type = ["cdylib"]
 
 [features]
 default = ["abi"]
