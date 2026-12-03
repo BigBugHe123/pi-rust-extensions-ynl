@@ -9,12 +9,7 @@ rust-version = "1.89"
 publish.workspace = true
 
 [lib]
-crate-type = ["cdylib", "rlib"]
-
-[[bin]]
-name = "pi-ext-workflows"
-path = "src/main.rs"
-required-features = ["standalone"]
+crate-type = ["cdylib"]
 
 [features]
 default = ["abi"]
