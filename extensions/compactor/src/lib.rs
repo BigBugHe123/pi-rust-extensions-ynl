@@ -79,3 +79,6 @@ pub fn extension() -> Extension {
         .on("agent_settled", move |ev| hooks::on_settled(ev, s10.clone()))
         .on_start(move |host| state::watch_active_work(host, shared.clone()))
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| extension());

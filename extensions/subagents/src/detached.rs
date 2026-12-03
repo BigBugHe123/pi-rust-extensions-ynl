@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use pi_ext_sdk::ExtensionRunner;
 use pi_ext_sdk::prelude::*;
 
 use crate::actions::{NOTIFY_TYPE, notify_message, wake_data};
@@ -49,10 +50,14 @@ pub async fn launch(
     jobs: &[Job],
     mode: &str,
 ) -> Option<Vec<String>> {
-    let exe = app.runner.clone()?;
+    let host = ctx.host();
+    let launcher = host.extension_runner().or_else(|| {
+        app.runner
+            .clone()
+            .map(|program| ExtensionRunner::executable(program, crate::NAME))
+    })?;
     let snapshot = ctx.snapshot();
     let session_id = snapshot.session_id.clone().filter(|id| !id.is_empty())?;
-    let host = ctx.host();
     let mut runs: Vec<CallRun> = Vec::new();
     for job in jobs {
         let id = match store::claim_run_dir(&launch.runs_root, || app.runs.next_id()) {
@@ -97,7 +102,7 @@ pub async fn launch(
     let dir = launch.runs_root.join(call.async_id());
     let table = call.runs(None);
     store::write_status(&dir, &table);
-    if let Err(err) = start_runner(&exe, &dir, &call).await {
+    if let Err(err) = start_runner(&launcher, &dir, &call).await {
         pi_ext_sdk::warn!("cannot start the subagents runner, so the runs stay in pi: {err}");
         discard(&launch.runs_root, &call.runs);
         return None;
@@ -119,10 +124,14 @@ pub async fn launch(
     Some(call.runs.iter().map(|run| run.id.clone()).collect())
 }
 
-async fn start_runner(exe: &Path, dir: &Path, call: &Call) -> std::result::Result<(), String> {
+async fn start_runner(
+    launcher: &ExtensionRunner,
+    dir: &Path,
+    call: &Call,
+) -> std::result::Result<(), String> {
     call::write_json(&dir.join(call::CALL_FILE), call).map_err(|err| err.to_string())?;
-    let output = tokio::process::Command::new(exe)
-        .args([crate::NAME, DETACH_FLAG])
+    let output = tokio::process::Command::from(launcher.command())
+        .arg(DETACH_FLAG)
         .arg(dir)
         .stdin(std::process::Stdio::null())
         .output()

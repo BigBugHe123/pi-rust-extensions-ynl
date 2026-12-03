@@ -1,6 +1,6 @@
 //! The `subagent` tool: one task, parallel `tasks`, foreground or `async` background runs.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -220,8 +220,14 @@ async fn run(app: App, params: Params, ctx: ToolCtx) -> Result<ToolResult> {
     let background = params.background.unwrap_or(config.async_by_default);
     let runs_root = store::runs_root(&host.agent_dir());
     store::prune(&runs_root, store::RETENTION);
+    let program = match config.pi_bin.as_deref().filter(|path| !path.is_empty()) {
+        Some(path) => PathBuf::from(path),
+        None => host
+            .extension_runner()
+            .map_or_else(|| pi_binary(None), |runner| runner.program().to_owned()),
+    };
     let launch = Launch {
-        program: pi_binary(config.pi_bin.as_deref()),
+        program,
         parent: Inherit {
             model: ctx.snapshot().model_ref(),
             thinking: ctx.snapshot().thinking_level.clone(),

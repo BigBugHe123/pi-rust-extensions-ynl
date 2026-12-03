@@ -1,5 +1,45 @@
 use pi_ext_e2e::{Output, Run, Turn, cargo_bin, json, pi_bin_or_skip};
 
+#[cfg(all(feature = "abi", any(unix, windows)))]
+#[test]
+fn library_deny_rule_blocks_bash() {
+    let Some(library) = std::env::var_os("PI_PERMISSIONS_LIBRARY") else {
+        return;
+    };
+    if pi_bin_or_skip().is_none() {
+        return;
+    }
+    let name = format!("permissions{}", std::env::consts::DLL_SUFFIX);
+    let manifest = json!({"name": "permissions", "pi": {"extensions": [&name]}});
+    let output = Run::without_package()
+        .file(
+            "agent/extensions/permissions/package.json",
+            manifest.to_string(),
+        )
+        .file_bytes(
+            format!("agent/extensions/permissions/{name}"),
+            std::fs::read(library).unwrap(),
+        )
+        .file(
+            "agent/ext/permissions.json",
+            r#"{"deny": ["Bash(printf *)"]}"#,
+        )
+        .turns([
+            Turn::tool_call("bash", json!({"command": "printf 'permissions smoke'"})),
+            Turn::text("done"),
+        ])
+        .prompt("Run the shell command")
+        .run()
+        .unwrap();
+    assert!(output.status.success(), "{}", output.stderr);
+    let results = result_texts(&output, "bash");
+    assert_eq!(results.len(), 1, "{}", output.stderr);
+    assert!(
+        results[0].contains("Blocked by permission rule Bash(printf *)"),
+        "{results:?}"
+    );
+}
+
 #[test]
 fn deny_rule_blocks_bash_and_the_model_sees_the_reason() {
     if pi_bin_or_skip().is_none() {

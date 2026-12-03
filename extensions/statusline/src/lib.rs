@@ -178,6 +178,10 @@ pub fn extension(home: PathBuf) -> Extension {
 }
 
 pub fn main() -> ExitCode {
+    configured_extension().run()
+}
+
+fn configured_extension() -> Extension {
     colors::init_mode(
         std::env::var("COLORTERM").ok().as_deref(),
         std::env::var("TERM_PROGRAM").ok().as_deref(),
@@ -186,5 +190,8 @@ pub fn main() -> ExitCode {
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
         .unwrap_or_default();
-    extension(home).run()
+    extension(home)
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| configured_extension());

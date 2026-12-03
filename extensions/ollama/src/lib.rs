@@ -61,9 +61,11 @@ pub fn extension(env_host: Option<String>, initial: Option<(String, Vec<ModelInf
 }
 
 /// Discovery against the global host, bounded so pi does not wait on a stopped Ollama.
-fn startup_discovery(env_host: Option<String>) -> Option<(String, Vec<ModelInfo>)> {
-    let agent_dir = pi_ext_sdk::paths::agent_dir();
-    let base = resolve_host(None, global_host(&agent_dir), env_host);
+fn startup_discovery(
+    agent_dir: &std::path::Path,
+    env_host: Option<String>,
+) -> Option<(String, Vec<ModelInfo>)> {
+    let base = resolve_host(None, global_host(agent_dir), env_host);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -79,7 +81,14 @@ fn startup_discovery(env_host: Option<String>) -> Option<(String, Vec<ModelInfo>
 }
 
 pub fn main() -> ExitCode {
-    let env_host = std::env::var("OLLAMA_HOST").ok();
-    let initial = startup_discovery(env_host.clone());
-    extension(env_host, initial).run()
+    configured_extension(&pi_ext_sdk::paths::agent_dir()).run()
 }
+
+fn configured_extension(agent_dir: &std::path::Path) -> Extension {
+    let env_host = std::env::var("OLLAMA_HOST").ok();
+    let initial = startup_discovery(agent_dir, env_host.clone());
+    extension(env_host, initial)
+}
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|agent_dir, _| configured_extension(agent_dir));

@@ -8,7 +8,21 @@ repository.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "pi-ext-chrome"
+path = "src/main.rs"
+required-features = ["standalone"]
+
+[features]
+default = ["abi"]
+abi = ["dep:pi-ext-abi"]
+standalone = []
+
 [dependencies]
+pi-ext-abi = { path = "../../crates/pi-ext-abi", optional = true }
 pi-ext-sdk = { path = "../../crates/pi-ext-sdk" }
 anyhow.workspace = true
 serde.workspace = true
@@ -22,5 +36,5 @@ base64 = "=0.22.1"
 [dev-dependencies]
 tempfile = "=3.27.0"
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "deny"

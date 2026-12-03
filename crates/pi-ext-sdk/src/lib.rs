@@ -8,6 +8,8 @@ pub mod event_types;
 mod extension;
 mod handler;
 mod host;
+#[doc(hidden)]
+pub mod in_process;
 pub mod json;
 pub mod keys;
 pub mod list;
@@ -20,6 +22,7 @@ mod protocol;
 mod registry;
 pub mod render;
 mod reply;
+mod runner;
 mod server;
 mod snapshot;
 mod spec;
@@ -46,6 +49,7 @@ pub use render::{
     ToolRenderContext, ToolResultRender,
 };
 pub use reply::{EventReply, ToolResult, content, entry};
+pub use runner::ExtensionRunner;
 pub use snapshot::{
     ContextBreakdown, ContextPart, ContextUsage, InitParams, Model, ScopedModel, Snapshot,
 };

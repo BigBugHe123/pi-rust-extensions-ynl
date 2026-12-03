@@ -171,3 +171,6 @@ pub fn extension(agent_dir: &Path) -> Extension {
     }
     ext
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|agent_dir, _| extension(agent_dir));

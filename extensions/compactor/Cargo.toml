@@ -7,7 +7,21 @@ repository.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "pi-ext-compactor"
+path = "src/main.rs"
+required-features = ["standalone"]
+
+[features]
+default = ["abi"]
+abi = ["dep:pi-ext-abi"]
+standalone = []
+
 [dependencies]
+pi-ext-abi = { path = "../../crates/pi-ext-abi", optional = true }
 pi-ext-sdk = { path = "../../crates/pi-ext-sdk" }
 anyhow.workspace = true
 serde.workspace = true
@@ -18,8 +32,8 @@ chrono.workspace = true
 
 [dev-dependencies]
 pi-ext-e2e = { path = "../../crates/pi-ext-e2e" }
-pi-ext-goal = { path = "../goal" }
-pi-ext-background-tasks = { path = "../background-tasks" }
+pi-ext-goal = { path = "../goal", default-features = false }
+pi-ext-background-tasks = { path = "../background-tasks", default-features = false }
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "deny"

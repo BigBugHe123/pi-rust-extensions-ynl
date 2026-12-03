@@ -12,36 +12,36 @@ name = "pi-rust-ext"
 path = "src/main.rs"
 
 [dependencies]
-pi-ext-compactor = { path = "../../extensions/compactor" }
-pi-ext-observational-memory = { path = "../../extensions/observational-memory" }
-pi-ext-subscription-router = { path = "../../extensions/subscription-router" }
-pi-ext-lens = { path = "../../extensions/lens" }
-pi-ext-typesafe = { path = "../../extensions/typesafe" }
-pi-ext-background-tasks = { path = "../../extensions/background-tasks" }
-pi-ext-goal = { path = "../../extensions/goal" }
-pi-ext-rewind = { path = "../../extensions/rewind" }
-pi-ext-ssh = { path = "../../extensions/ssh" }
-pi-ext-iterm2 = { path = "../../extensions/iterm2" }
-pi-ext-ollama = { path = "../../extensions/ollama" }
-pi-ext-hybrid-router = { path = "../../extensions/hybrid-router" }
-pi-ext-statusline = { path = "../../extensions/statusline" }
-pi-ext-ask-user-question = { path = "../../extensions/ask-user-question" }
-pi-ext-subagents = { path = "../../extensions/subagents" }
-pi-ext-todo = { path = "../../extensions/todo" }
-pi-ext-hooks = { path = "../../extensions/hooks" }
-pi-ext-permissions = { path = "../../extensions/permissions" }
-pi-ext-claude-marketplace = { path = "../../extensions/claude-marketplace" }
-pi-ext-context-include = { path = "../../extensions/context-include" }
-pi-ext-deferred = { path = "../../extensions/deferred" }
-pi-ext-web-search = { path = "../../extensions/web-search" }
-pi-ext-chrome = { path = "../../extensions/chrome" }
-pi-ext-computer-use = { path = "../../extensions/computer-use" }
-pi-ext-compact-tui = { path = "../../extensions/compact-tui" }
-pi-ext-tool-results = { path = "../../extensions/tool-results" }
-pi-ext-workflows = { path = "../../extensions/workflows" }
-pi-ext-simple-goal = { path = "../../extensions/simple-goal" }
-pi-ext-timers = { path = "../../extensions/timers" }
-pi-ext-plan-mode = { path = "../../extensions/plan-mode" }
+pi-ext-compactor = { path = "../../extensions/compactor", default-features = false }
+pi-ext-observational-memory = { path = "../../extensions/observational-memory", default-features = false }
+pi-ext-subscription-router = { path = "../../extensions/subscription-router", default-features = false }
+pi-ext-lens = { path = "../../extensions/lens", default-features = false }
+pi-ext-typesafe = { path = "../../extensions/typesafe", default-features = false }
+pi-ext-background-tasks = { path = "../../extensions/background-tasks", default-features = false }
+pi-ext-goal = { path = "../../extensions/goal", default-features = false }
+pi-ext-rewind = { path = "../../extensions/rewind", default-features = false }
+pi-ext-ssh = { path = "../../extensions/ssh", default-features = false }
+pi-ext-iterm2 = { path = "../../extensions/iterm2", default-features = false }
+pi-ext-ollama = { path = "../../extensions/ollama", default-features = false }
+pi-ext-hybrid-router = { path = "../../extensions/hybrid-router", default-features = false }
+pi-ext-statusline = { path = "../../extensions/statusline", default-features = false }
+pi-ext-ask-user-question = { path = "../../extensions/ask-user-question", default-features = false }
+pi-ext-subagents = { path = "../../extensions/subagents", default-features = false }
+pi-ext-todo = { path = "../../extensions/todo", default-features = false }
+pi-ext-hooks = { path = "../../extensions/hooks", default-features = false }
+pi-ext-permissions = { path = "../../extensions/permissions", default-features = false }
+pi-ext-claude-marketplace = { path = "../../extensions/claude-marketplace", default-features = false }
+pi-ext-context-include = { path = "../../extensions/context-include", default-features = false }
+pi-ext-deferred = { path = "../../extensions/deferred", default-features = false }
+pi-ext-web-search = { path = "../../extensions/web-search", default-features = false }
+pi-ext-chrome = { path = "../../extensions/chrome", default-features = false }
+pi-ext-computer-use = { path = "../../extensions/computer-use", default-features = false }
+pi-ext-compact-tui = { path = "../../extensions/compact-tui", default-features = false }
+pi-ext-tool-results = { path = "../../extensions/tool-results", default-features = false }
+pi-ext-workflows = { path = "../../extensions/workflows", default-features = false }
+pi-ext-simple-goal = { path = "../../extensions/simple-goal", default-features = false }
+pi-ext-timers = { path = "../../extensions/timers", default-features = false }
+pi-ext-plan-mode = { path = "../../extensions/plan-mode", default-features = false }
 
 [dev-dependencies]
 pi-ext-e2e = { path = "../pi-ext-e2e" }

@@ -16,12 +16,19 @@ use route::Router;
 const SUBCOMMANDS: [&str; 2] = ["status", "off"];
 
 pub fn main() -> ExitCode {
-    let saved = config::load(&pi_ext_sdk::paths::agent_dir()).unwrap_or_else(|error| {
+    configured_extension(&pi_ext_sdk::paths::agent_dir()).run()
+}
+
+fn configured_extension(agent_dir: &std::path::Path) -> Extension {
+    let saved = config::load(agent_dir).unwrap_or_else(|error| {
         pi_ext_sdk::warn!("hybrid-router: ignoring config. {error}");
         None
     });
-    extension(Arc::new(Router::new(saved, route::load_per_core))).run()
+    extension(Arc::new(Router::new(saved, route::load_per_core)))
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|agent_dir, _| configured_extension(agent_dir));
 
 /// The extension. With a config, `hybrid/auto` is declared at `initialize`, so
 /// `--model hybrid/auto` resolves at startup.

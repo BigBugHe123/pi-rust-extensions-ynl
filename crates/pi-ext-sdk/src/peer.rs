@@ -8,10 +8,11 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::error::{Error, Result};
-use crate::protocol;
+use crate::protocol::{self, Message};
 
 pub(crate) enum Out {
-    Line(String),
+    Message(Message),
+    FinishTool(Box<dyn FnOnce() + Send>),
     Close(oneshot::Sender<()>),
 }
 
@@ -36,16 +37,24 @@ impl Peer {
         }
     }
 
-    fn send_line(&self, line: String) -> Result<()> {
-        self.out.send(Out::Line(line)).map_err(|_| Error::closed())
+    fn send(&self, message: Message) -> Result<()> {
+        self.out
+            .send(Out::Message(message))
+            .map_err(|_| Error::closed())
     }
 
     pub(crate) fn notify(&self, method: &str, params: Value) -> Result<()> {
-        self.send_line(protocol::notification(method, params))
+        self.send(Message::Notification {
+            method: method.into(),
+            params,
+        })
     }
 
     pub(crate) fn respond(&self, id: &Value, result: Result<Value>) {
-        let _ = self.send_line(protocol::response(id, result));
+        let _ = self.send(Message::Response {
+            id: id.clone(),
+            result,
+        });
     }
 
     /// Registers and sends a request now; await the receiver for the answer.
@@ -56,7 +65,11 @@ impl Peer {
         let sent = if self.reader_closed.load(Ordering::Acquire) {
             Err(Error::closed())
         } else {
-            self.send_line(protocol::request(id, method, params))
+            self.send(Message::Request {
+                id: json!(id),
+                method: method.into(),
+                params,
+            })
         };
         if let Err(err) = sent {
             self.pending.lock().expect("pending lock").remove(&id);
@@ -92,6 +105,10 @@ impl Peer {
         if let Some(waiter) = waiter {
             let _ = waiter.send(result);
         }
+    }
+
+    pub(crate) fn finish_tool(&self, finish: impl FnOnce() + Send + 'static) {
+        let _ = self.out.send(Out::FinishTool(Box::new(finish)));
     }
 
     /// Fails pending requests and every later one: pi can no longer answer.
@@ -133,13 +150,15 @@ where
     tokio::spawn(async move {
         while let Some(out) = rx.recv().await {
             match out {
-                Out::Line(mut line) => {
+                Out::Message(message) => {
+                    let mut line = protocol::encode(message);
                     line.push('\n');
                     let written = writer.write_all(line.as_bytes()).await;
                     if written.is_err() || writer.flush().await.is_err() {
                         break;
                     }
                 }
+                Out::FinishTool(finish) => finish(),
                 Out::Close(done) => {
                     let _ = writer.shutdown().await;
                     let _ = done.send(());

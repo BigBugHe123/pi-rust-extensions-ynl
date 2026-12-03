@@ -8,6 +8,7 @@ use std::path::Path;
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
+use pi_ext_sdk::ExtensionRunner;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -103,14 +104,13 @@ fn spawn_detached(wrapper: &mut std::process::Command) -> std::io::Result<std::p
 /// Starts the wrapper of `command` through `launcher`, the binary of this extension, and
 /// returns its answer.
 pub async fn start(
-    launcher: &Path,
+    launcher: &ExtensionRunner,
     dir: &Path,
     cwd: &Path,
     command: &str,
 ) -> Result<Launched, Failure> {
-    let mut cmd = tokio::process::Command::new(launcher);
-    cmd.arg(crate::NAME)
-        .arg(FLAG)
+    let mut cmd = tokio::process::Command::from(launcher.command());
+    cmd.arg(FLAG)
         .arg(dir)
         .arg(cwd)
         .arg(command)
@@ -120,9 +120,12 @@ pub async fn start(
         .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let mut child = cmd
-        .spawn()
-        .map_err(|err| Failure::NotStarted(format!("cannot run {}: {err}", launcher.display())))?;
+    let mut child = cmd.spawn().map_err(|err| {
+        Failure::NotStarted(format!(
+            "cannot run {}: {err}",
+            launcher.program().display()
+        ))
+    })?;
     let stdout = child
         .stdout
         .take()

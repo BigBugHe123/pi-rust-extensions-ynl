@@ -74,9 +74,16 @@ pub fn extension(terminal: Terminal) -> Extension {
 }
 
 pub fn main() -> ExitCode {
+    configured_extension().run()
+}
+
+fn configured_extension() -> Extension {
     let terminal = Terminal {
         iterm2: is_iterm2(&ProcessEnv),
         tmux: ProcessEnv.non_empty("TMUX").is_some(),
     };
-    extension(terminal).run()
+    extension(terminal)
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| configured_extension());

@@ -91,6 +91,15 @@ impl Host {
         self.inner.init.read().expect("init lock").clone()
     }
 
+    /// Command prefix for this library's separate runner process, when provided by pi.
+    pub fn extension_runner(&self) -> Option<crate::ExtensionRunner> {
+        let init = self.inner.init.read().expect("init lock");
+        let runner = init.as_ref()?.extra.get("extensionRunner")?;
+        let program = runner.get("program")?.as_str()?.into();
+        let library = runner.get("library")?.as_str()?.into();
+        Some(crate::ExtensionRunner::library(program, library))
+    }
+
     /// The ctx snapshot of the most recent request from pi.
     pub fn snapshot(&self) -> Option<Arc<Snapshot>> {
         self.inner.snapshot.read().expect("snapshot lock").clone()

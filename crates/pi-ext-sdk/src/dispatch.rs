@@ -38,7 +38,15 @@ pub(crate) async fn handle(
             }
             Box::pin(event(base, params))
         }
-        "tool.execute" => tool(state, params, token.clone())?,
+        "tool.execute" => {
+            let name: String = field(&params, "name")?;
+            let call_id = field::<Option<String>>(&params, "toolCallId")?.unwrap_or_default();
+            let args = params
+                .get("params")
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Default::default()));
+            return execute_tool(state, &name, call_id, args, base(state, &params, token)).await;
+        }
         "command.run" => command(state, params, token.clone())?,
         "shortcut.run" => shortcut(state, params, token.clone())?,
         "command.complete" => complete(state, params)?,
@@ -145,26 +153,47 @@ async fn event(base: Base, mut params: Value) -> Result<Value> {
     to_json(EventReply { result, patch })
 }
 
-fn tool(state: &State, params: Value, token: CancellationToken) -> Result<BoxFuture<Value>> {
-    let name: String = field(&params, "name")?;
+pub(crate) async fn execute_tool(
+    state: &State,
+    name: &str,
+    call_id: String,
+    args: Value,
+    base: Base,
+) -> Result<Value> {
     let run = state
         .host
         .inner
         .registry
         .read()
         .expect("registry lock")
-        .tool(&name);
+        .tool(name);
     let run = run.ok_or_else(|| Error::invalid_params(format!("unknown tool: {name}")))?;
-    let ctx = ToolCtx {
-        tool_call_id: field::<Option<String>>(&params, "toolCallId")?.unwrap_or_default(),
-        base: base(state, &params, token),
-    };
-    let args = params
-        .get("params")
-        .cloned()
-        .unwrap_or(Value::Object(Default::default()));
-    let fut = run(args, ctx);
-    Ok(Box::pin(async move { to_json(fut.await?) }))
+    let token = base.cancel.clone();
+    let fut = run(
+        args,
+        ToolCtx {
+            tool_call_id: call_id,
+            base,
+        },
+    );
+    guarded(Box::pin(async move { to_json(fut.await?) }), token).await
+}
+
+pub(crate) async fn direct_tool(
+    state: &State,
+    name: &str,
+    call_id: String,
+    args: Value,
+    cancel: CancellationToken,
+) -> Result<Value> {
+    execute_tool(
+        state,
+        name,
+        call_id,
+        args,
+        base(state, &Value::Null, cancel),
+    )
+    .await
 }
 
 fn command(state: &State, params: Value, token: CancellationToken) -> Result<BoxFuture<Value>> {

@@ -53,3 +53,6 @@ pub fn extension() -> Extension {
         }
     })
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| extension());

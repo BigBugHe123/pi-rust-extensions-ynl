@@ -60,8 +60,14 @@ pub fn extension(config: &Config) -> Extension {
         })
 }
 
+fn configured_extension(agent_dir: &std::path::Path, cwd: &std::path::Path) -> Extension {
+    extension(&Config::load(agent_dir, cwd))
+}
+
 pub fn main() -> ExitCode {
     let cwd = std::env::current_dir().unwrap_or_default();
-    let config = Config::load(&pi_ext_sdk::paths::agent_dir(), &cwd);
-    extension(&config).run()
+    configured_extension(&pi_ext_sdk::paths::agent_dir(), &cwd).run()
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(configured_extension);
