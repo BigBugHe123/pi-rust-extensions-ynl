@@ -103,3 +103,7 @@ After each build or test attempt, including on failure:
 ## Installation
 
 - Install only the requested plugin artifact. Install each plugin package under the agent's `extensions` directory. By default, put the artifact beside `package.json`. Use `"pi": { "extensions": ["./libpi_ext_todo.so"] }` for a Linux dynamic library or `"pi": { "native": [{ "command": "./pi-ext-todo" }] }` for a standalone executable. Include the subdirectory in the path when the artifact lives in a package subdirectory. Retain configured arguments and enabled state when replacing an installed plugin.
+<<<<<<< HEAD
+=======
+- On Windows MSVC, keep static CRT linkage enabled via `.cargo/config.toml`. Inspect the PE imports of each delivered DLL or executable and verify that it has no dynamic MSVC or UCRT dependency, including `VCRUNTIME*.dll`, `MSVCP*.dll`, `ucrtbase.dll`, and `api-ms-win-crt-*.dll`.
+>>>>>>> d417ee9bec9ea8ed17b71fe4a82f8339b6de9e87
