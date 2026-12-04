@@ -1,6 +1,6 @@
 use pi_ext_e2e::{Output, Run, Turn, cargo_bin, json, pi_bin_or_skip};
 
-#[cfg(all(feature = "abi", any(unix, windows)))]
+#[cfg(feature = "abi")]
 #[test]
 fn library_deny_rule_blocks_bash() {
     let Some(library) = std::env::var_os("PI_PERMISSIONS_LIBRARY") else {

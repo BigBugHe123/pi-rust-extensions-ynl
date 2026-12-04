@@ -89,7 +89,12 @@ pub fn from_map(map: &Map<String, Value>) -> Config {
             .and_then(Value::as_u64)
             .map_or(default, |n| (n as usize).max(1))
     };
-    let max_parallel = num_of("maxParallel", d.max_parallel);
+    let max_parallel = map
+        .get("maxParallel")
+        .and_then(Value::as_u64)
+        .map_or(d.max_parallel, |n| {
+            n.clamp(1, tokio::sync::Semaphore::MAX_PERMITS as u64) as usize
+        });
     Config {
         builtins_enabled: bool_of("builtInEnabled", d.builtins_enabled),
         disabled_builtins: map
@@ -118,5 +123,23 @@ pub fn from_map(map: &Map<String, Value>) -> Config {
                     .collect()
             })
             .unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::from_map;
+    use serde_json::{Map, json};
+
+    #[test]
+    fn concurrency_matches_the_web_settings_projection() {
+        for (stored, effective) in [(0, 1), (4, 4), (64, 64)] {
+            let config = json!({"maxParallel": stored});
+            assert_eq!(
+                from_map(config.as_object().unwrap()).max_parallel,
+                effective
+            );
+        }
+        assert_eq!(from_map(&Map::new()).max_parallel, 4);
     }
 }

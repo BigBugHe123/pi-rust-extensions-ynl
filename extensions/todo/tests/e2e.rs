@@ -1,6 +1,6 @@
 //! The todo extension under the real pi binary: create, then list.
 
-#![cfg(any(feature = "standalone", all(feature = "abi", any(unix, windows))))]
+#![cfg(any(feature = "standalone", feature = "abi"))]
 
 use pi_ext_e2e::{Run, Turn, json, pi_bin_or_skip};
 
@@ -44,7 +44,7 @@ fn todo_create_then_list_in_pi() {
     assert_eq!(output.final_text(), "Done.");
 }
 
-#[cfg(all(feature = "abi", any(unix, windows)))]
+#[cfg(feature = "abi")]
 #[test]
 fn todo_library_loads_from_an_installed_package_manifest() {
     let Some(library) = std::env::var_os("PI_TODO_LIBRARY") else {

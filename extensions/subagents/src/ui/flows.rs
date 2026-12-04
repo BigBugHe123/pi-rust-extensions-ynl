@@ -152,8 +152,10 @@ impl State {
                     Key::Enter => Some(choice.row),
                     _ => None,
                 };
+                if let Some(index) = pick {
+                    return self.choice_done(choice.then, index);
+                }
                 match key {
-                    _ if pick.is_some() => return self.choice_done(choice.then, pick.unwrap_or(0)),
                     Key::Up | Key::Char('k') => choice.row = choice.row.saturating_sub(1),
                     Key::Down | Key::Char('j') => choice.row = (choice.row + 1).min(last),
                     k if k.is_cancel() => return Effect::None,

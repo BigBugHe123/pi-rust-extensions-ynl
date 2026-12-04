@@ -7,7 +7,7 @@ version = "0.5.27"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/yannelli/pi-rust-extensions"
-rust-version = "1.85"
+rust-version = "1.89.0"
 publish = false
 
 [workspace.dependencies]
