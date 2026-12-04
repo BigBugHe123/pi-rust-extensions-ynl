@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::input::{self, Modifiers, Point};
 use crate::page::Page;
+use crate::pointer::{DEFAULT_JITTER_PX, MAX_JITTER_PX};
 use crate::snapshot::SnapshotArgs;
 use crate::state::{Chrome, TargetSel};
 use crate::tools::take_snapshot;
@@ -23,6 +24,8 @@ pub struct ActionArgs {
     press_enter: Option<bool>,
     submit: Option<bool>,
     dom_fallback: Option<bool>,
+    move_mouse: Option<bool>,
+    jitter_px: Option<f64>,
     key: Option<String>,
     #[serde(default)]
     modifiers: Modifiers,
@@ -76,8 +79,10 @@ async fn act(
             format!("Pressed {key}.")
         }
         Action::Hover => {
-            let (x, y) = input::locate(page, &args.point).await?;
-            input::mouse(page, "mouseMoved", x, y, json!({})).await?;
+            let cursor = page.cursor();
+            let mut cursor = cursor.lock().await;
+            let target = input::locate(page, &args.point).await?;
+            cursor.move_to(page, target).await?;
             format!("Hovered {}.", args.point.label())
         }
         Action::Scroll => scroll(page, args).await?,
@@ -98,10 +103,24 @@ async fn act(
 
 async fn click(page: &Page, args: &ActionArgs) -> Result<String> {
     let css = args.point.css()?;
-    let trusted = match input::locate(page, &args.point).await {
-        Ok((x, y)) => input::click_at(page, x, y).await,
-        Err(err) => Err(err),
-    };
+    let jitter_px = args.jitter_px.unwrap_or(DEFAULT_JITTER_PX);
+    if !(0.0..=MAX_JITTER_PX).contains(&jitter_px) {
+        bail!("jitterPx must be between 0 and {MAX_JITTER_PX}.");
+    }
+    let cursor = page.cursor();
+    let mut cursor = cursor.lock().await;
+    let trusted = async {
+        let target = input::locate(page, &args.point).await?;
+        if args.move_mouse.unwrap_or(true) {
+            let (x, y) = cursor
+                .glide_to(page, target, css.as_deref(), jitter_px)
+                .await?;
+            input::click_at(page, x, y).await
+        } else {
+            cursor.click_at(page, target).await
+        }
+    }
+    .await;
     match (trusted, css) {
         (Ok(()), _) => Ok(format!("Clicked {}.", args.point.label())),
         (Err(_), Some(css)) if args.dom_fallback.unwrap_or(true) => {
@@ -116,8 +135,10 @@ async fn type_text(page: &Page, args: &ActionArgs, replace: bool) -> Result<Stri
     let text = args.text.as_deref().unwrap_or_default();
     let css = args.point.css()?;
     if let Some(css) = &css {
-        if let Ok((x, y)) = input::locate(page, &args.point).await {
-            let _ = input::click_at(page, x, y).await;
+        let cursor = page.cursor();
+        let mut cursor = cursor.lock().await;
+        if let Ok(target) = input::locate(page, &args.point).await {
+            let _ = cursor.click_at(page, target).await;
         }
         input::focus(page, css, replace).await?;
     } else if replace {

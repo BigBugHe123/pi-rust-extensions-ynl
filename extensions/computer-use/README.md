@@ -1,8 +1,8 @@
 # computer-use
 
-Created 2026-10-30. Last updated 2026-11-25.
+Created 2026-10-30. Last updated 2026-12-04.
 
-This extension lets the agent see and operate desktop windows and a managed Chrome or Helium browser. It is a Rust port of [@injaneity/pi-computer-use](https://github.com/injaneity/pi-computer-use) 0.5.1. The tool names, parameter names, refs, and `details` fields are the same as upstream, plus the `port` parameter of `launch_browser`.
+This extension lets the agent see and operate desktop windows and a managed Chrome or Helium browser. It is a Rust port of [@injaneity/pi-computer-use](https://github.com/injaneity/pi-computer-use) 0.5.1. It retains the upstream tools, refs, and `details` fields and adds a `port` parameter to `launch_browser` and pointer options to `act_ui` clicks.
 
 ## Tools
 
@@ -24,7 +24,18 @@ The tools that read a saved state (`search_ui`, `expand_ui`, `inspect_ui`, `read
 
 The model text has a limit of 48 KiB and 2000 lines. The extension keeps the full text as an `@oN` ref, and the text tells the model the offset for `read_text`.
 
-`click` and `drag` coordinates are window screenshot pixels of the latest image. A browser state uses the pixels of the page screenshot.
+### Pointer actions
+
+Use a current `ref` for element clicks. For coordinate actions, measure `x` and `y` from the top-left corner of the latest window or page screenshot. The extension converts the image pixels to desktop coordinates or browser CSS pixels.
+
+`click` and `moveMouse` use the same smooth trajectory as `chrome_click`. A desktop action starts at the system cursor. A managed browser remembers the last pointer position per tab and starts near the viewport center on first use. `drag` approaches the first point smoothly and follows the supplied waypoints while holding the button. Desktop scrolling also moves smoothly to its target before turning the wheel.
+
+| Click option | Default | Use |
+| --- | --- | --- |
+| `moveMouse` | `true` | Set `false` for immediate placement at the target point. |
+| `jitterPx` | `3` | From `0` to `20`. In the browser, this is the maximum click offset in CSS pixels. The extension checks that the offset hits the same element and falls back to the original point if needed. On the desktop, this controls the small correction during the approach, and the click lands at the specified point or element center. Set `0` for a smooth approach with exact placement. |
+
+For example, `{"action":"click","ref":"@e4"}` uses the default movement. `{"action":"click","x":320,"y":180,"jitterPx":0}` moves smoothly to the exact screenshot point. Use `press` with a ref to activate an element semantically. A browser ref click can fall back to DOM activation for a single left click when the pointer cannot hit the target.
 
 ## Command
 

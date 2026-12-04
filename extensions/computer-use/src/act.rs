@@ -1,3 +1,4 @@
+use pi_pointer_motion::{DEFAULT_JITTER_PX, MAX_JITTER_PX};
 use serde::Deserialize;
 
 use crate::outline::Node;
@@ -20,11 +21,23 @@ pub struct UiAction {
     pub y: Option<f64>,
     pub button: Option<String>,
     pub click_count: Option<f64>,
+    pub move_mouse: Option<bool>,
+    pub jitter_px: Option<f64>,
     pub text: Option<String>,
     pub keys: Option<Vec<String>>,
     pub scroll_x: Option<f64>,
     pub scroll_y: Option<f64>,
     pub path: Option<Vec<Point>>,
+}
+
+impl UiAction {
+    pub fn click_motion(&self) -> Result<Option<f64>, String> {
+        let jitter = self.jitter_px.unwrap_or(DEFAULT_JITTER_PX);
+        if !(0.0..=MAX_JITTER_PX).contains(&jitter) {
+            return Err(format!("jitterPx must be between 0 and {MAX_JITTER_PX}."));
+        }
+        Ok(self.move_mouse.unwrap_or(true).then_some(jitter))
+    }
 }
 
 pub struct Planner<'a> {
@@ -97,6 +110,7 @@ impl Planner<'_> {
             y,
             button: "left".into(),
             count: 1,
+            correction: Some(0.0),
         })
     }
 
@@ -135,6 +149,7 @@ impl Planner<'_> {
                     y,
                     button,
                     count,
+                    correction: action.click_motion()?.map(|jitter| (jitter * 0.5).min(1.2)),
                 });
             }
             "setText" => {
@@ -154,6 +169,7 @@ impl Planner<'_> {
                         y,
                         button: "left".into(),
                         count: 1,
+                        correction: Some(0.0),
                     });
                     out.push(Step::Keys {
                         keys: vec![select.into(), "a".into()],

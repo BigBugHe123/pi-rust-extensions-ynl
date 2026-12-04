@@ -132,6 +132,7 @@ pub fn extension() -> Extension {
         ext = ext.on(event, move |ev: EventCtx| {
             if event == "session_start" {
                 rt.set_input_allowed(false);
+                rt.page_pointers().clear();
             }
             replay(rt.clone(), ev)
         });

@@ -2,6 +2,8 @@ pub mod linux;
 pub mod macos;
 pub mod run;
 
+use pi_pointer_motion::{Position, Sample, trajectory};
+
 use crate::outline::Rect;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +62,7 @@ pub enum Step {
         y: f64,
         button: String,
         count: u32,
+        correction: Option<f64>,
     },
     Move {
         x: f64,
@@ -90,6 +93,33 @@ impl Step {
             self,
             Self::Press { .. } | Self::SetText { .. } | Self::Focus { .. }
         )
+    }
+
+    pub fn has_approach(&self) -> bool {
+        matches!(
+            self,
+            Self::Click {
+                correction: Some(_),
+                ..
+            } | Self::Move { .. }
+                | Self::Drag { .. }
+                | Self::Scroll { .. }
+        )
+    }
+
+    pub fn approach(&self, cursor: &mut Option<Position>) -> Vec<Sample> {
+        let (at, end, correction) = match self {
+            Self::Click {
+                x, y, correction, ..
+            } => ((*x, *y), (*x, *y), *correction),
+            Self::Move { x, y } | Self::Scroll { x, y, .. } => ((*x, *y), (*x, *y), Some(0.0)),
+            Self::Drag { path } if !path.is_empty() => (path[0], path[path.len() - 1], Some(0.0)),
+            _ => return Vec::new(),
+        };
+        match (cursor.replace(end), correction) {
+            (Some(start), Some(correction)) if start != at => trajectory(start, at, correction),
+            _ => Vec::new(),
+        }
     }
 }
 

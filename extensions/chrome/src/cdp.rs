@@ -9,14 +9,18 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::pointer::Cursor;
+
 type Reply = std::result::Result<Value, String>;
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Reply>>>>;
+pub type TabCursor = Arc<tokio::sync::Mutex<Cursor>>;
 
 pub struct Cdp {
     outbox: mpsc::UnboundedSender<Message>,
     pending: Pending,
     next_id: AtomicU64,
     closed: Arc<AtomicBool>,
+    cursors: Mutex<HashMap<String, TabCursor>>,
 }
 
 impl Cdp {
@@ -60,7 +64,32 @@ impl Cdp {
             pending,
             next_id: AtomicU64::new(1),
             closed,
+            cursors: Mutex::default(),
         })
+    }
+
+    pub fn cursor(&self, target_id: &str) -> TabCursor {
+        self.cursors
+            .lock()
+            .expect("cursors")
+            .entry(target_id.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    pub async fn close_target(&self, target_id: &str, timeout: Duration) -> Result<()> {
+        let reply = self
+            .call(
+                "Target.closeTarget",
+                json!({ "targetId": target_id }),
+                None,
+                timeout,
+            )
+            .await?;
+        if reply["success"] != false {
+            self.cursors.lock().expect("cursors").remove(target_id);
+        }
+        Ok(())
     }
 
     pub fn is_closed(&self) -> bool {

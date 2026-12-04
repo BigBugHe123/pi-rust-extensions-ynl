@@ -89,6 +89,11 @@ func run(_ command: String, _ args: JSON) throws -> JSON {
     case "openPane": return try openPane(args["kind"] as? String ?? "")
     case "activate": return activate(args)
     case "outline": return try outline(args)
+    case "pointer":
+        guard let location = CGEvent(source: nil)?.location else {
+            throw HelperError(message: "Could not read the pointer position")
+        }
+        return ["x": Double(location.x), "y": Double(location.y)]
     case "act": return try act(args)
     case "version": return ["version": 1]
     default: throw HelperError(message: "Unknown command '\(command)'")

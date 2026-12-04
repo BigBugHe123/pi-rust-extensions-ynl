@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::browser;
-use crate::state::{Chrome, TargetSel};
+use crate::state::{Chrome, DEFAULT_TIMEOUT, TargetSel};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,9 +148,10 @@ pub async fn tab(chrome: Arc<Chrome>, args: TabArgs, ctx: ToolCtx) -> Result<Too
         }
         "close" => {
             let id = existing_tab(&chrome, &ctx, &args.sel).await?;
-            let params = json!({ "targetId": id });
             chrome
-                .browser_call(host, "Target.closeTarget", params)
+                .cdp(host)
+                .await?
+                .close_target(&id, DEFAULT_TIMEOUT)
                 .await?;
             chrome.disown(&id);
             Ok(ToolResult::text(format!("Closed tab {id}.")))

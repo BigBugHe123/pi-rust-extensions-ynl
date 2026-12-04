@@ -1,12 +1,51 @@
 use pi_ext_sdk::ToolSpec;
 use serde_json::json;
 
+use crate::pointer::{DEFAULT_JITTER_PX, MAX_JITTER_PX};
 use crate::snapshot::include_snapshot;
 use crate::specs::{b, n, point_props, s, schema, tool, with_target};
 
 pub fn input_specs() -> Vec<ToolSpec> {
-    let mut click = point_props();
-    click.push(("domFallback", json!({ "type": "boolean", "default": true })));
+    let mut click = vec![
+        (
+            "uid",
+            s("Preferred click target. Use an element uid from chrome_snapshot or chrome_find."),
+        ),
+        (
+            "selector",
+            s("Click the first element matching this CSS selector."),
+        ),
+        (
+            "x",
+            n(
+                "Approximate target center in CSS pixels from the left edge of the viewport. Pass with y.",
+            ),
+        ),
+        (
+            "y",
+            n(
+                "Approximate target center in CSS pixels from the top edge of the viewport. Pass with x.",
+            ),
+        ),
+        (
+            "moveMouse",
+            json!({ "type": "boolean", "default": true,
+                "description": "Move smoothly from the tab's last pointer position. Set false for an immediate click at the given coordinates or element center."
+            }),
+        ),
+        (
+            "jitterPx",
+            json!({ "type": "number", "default": DEFAULT_JITTER_PX, "minimum": 0, "maximum": MAX_JITTER_PX,
+                "description": "Maximum landing offset in CSS pixels when moveMouse is true. The tool chooses a nearby point that hits the same target, or uses the center. Set 0 for exact placement with a smooth approach."
+            }),
+        ),
+        (
+            "domFallback",
+            json!({ "type": "boolean", "default": true,
+                "description": "If mouse input fails, use a DOM click for uid or selector targets. Set false to require mouse input."
+            }),
+        ),
+    ];
     click.extend(include_snapshot());
     let mut typing = vec![
         ("text", json!({ "type": "string" })),
@@ -45,8 +84,8 @@ pub fn input_specs() -> Vec<ToolSpec> {
         tool(
             "chrome_click",
             "Chrome Click",
-            "Click a uid, selector, or point with mouse input.",
-            "Click Chrome page elements.",
+            "Click an element or viewport point. Prefer uid or selector when available. For coordinates, pass both x and y near the target center and let the tool choose the offset. Smooth pointer movement is enabled by default.",
+            "Click Chrome elements by uid, selector, or viewport point.",
             schema(with_target(click), &[]),
         ),
         tool(

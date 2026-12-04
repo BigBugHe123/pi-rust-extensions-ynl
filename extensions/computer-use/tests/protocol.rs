@@ -56,6 +56,31 @@ async fn initialize_registers_upstream_tools_and_command() {
         .unwrap();
     assert_eq!(search["parameters"]["required"], json!(["stateId"]));
     assert_eq!(search["label"], "Search UI");
+    let act = result["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "act_ui")
+        .unwrap();
+    let actions = act["parameters"]["properties"]["actions"]["items"]["anyOf"]
+        .as_array()
+        .unwrap();
+    let clicks: Vec<_> = actions
+        .iter()
+        .map(|action| &action["properties"])
+        .filter(|props| props["action"]["const"] == "click")
+        .collect();
+    assert_eq!(clicks.len(), 2);
+    for props in clicks {
+        assert_eq!(props["moveMouse"]["default"], true);
+        assert_eq!(props["jitterPx"]["default"].as_f64(), Some(3.0));
+        assert!(
+            props["jitterPx"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("CSS pixels")
+        );
+    }
     assert_eq!(result["commands"][0]["name"], "computer-use");
     host.finish().await.unwrap();
 }

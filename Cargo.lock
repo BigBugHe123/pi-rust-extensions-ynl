@@ -777,6 +777,8 @@ dependencies = [
  "futures-util",
  "pi-ext-abi",
  "pi-ext-sdk",
+ "pi-pointer-motion",
+ "rand 0.8.8",
  "reqwest",
  "serde",
  "serde_json",
@@ -835,6 +837,7 @@ dependencies = [
  "futures-util",
  "pi-ext-abi",
  "pi-ext-sdk",
+ "pi-pointer-motion",
  "reqwest",
  "serde",
  "serde_json",
@@ -1170,6 +1173,13 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "pi-pointer-motion"
+version = "0.5.27"
+dependencies = [
+ "rand 0.8.8",
 ]
 
 [[package]]

@@ -8,6 +8,7 @@ mod input;
 mod keys;
 mod manage;
 mod page;
+mod pointer;
 mod raw;
 mod screenshot;
 mod session;

@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use common::fake_cdp::FakeCdp;
 use common::{Pi, text};
 use pi_ext_chrome::{NOT_AUTHORIZED, TOOL_NAMES, extension};
-use serde_json::json;
+use serde_json::{Value, json};
 
 struct Setup {
     pi: Pi,
@@ -123,7 +123,9 @@ async fn default_session_drives_chrome_over_cdp() {
         text(&result).contains(r#"[e1] button "Sign in" (10,20)"#),
         "{result}"
     );
-    let result = pi.tool("chrome_click", json!({ "uid": "e1" })).await;
+    let result = pi
+        .tool("chrome_click", json!({ "uid": "e1", "moveMouse": false }))
+        .await;
     assert_eq!(text(&result), "Clicked e1.");
     let mouse = fake.calls_of("Input.dispatchMouseEvent");
     let kinds: Vec<&str> = mouse
@@ -246,6 +248,58 @@ async fn default_session_drives_chrome_over_cdp() {
             .any(|t| t["targetId"] == "USER")
     );
     assert_eq!(pi.branch.last().unwrap()["data"]["action"], "revoked");
+    pi.finish().await;
+}
+
+#[tokio::test]
+async fn click_moves_from_the_last_position_in_the_same_tab() {
+    fn position(event: &Value) -> (f64, f64) {
+        (
+            event["params"]["x"].as_f64().unwrap(),
+            event["params"]["y"].as_f64().unwrap(),
+        )
+    }
+
+    let Setup { mut pi, fake, .. } = setup().await;
+    let result = pi.tool("chrome_click", json!({ "uid": "e1" })).await;
+    assert_eq!(text(&result), "Clicked e1.");
+    let mouse = fake.calls_of("Input.dispatchMouseEvent");
+    let press = mouse.len() - 2;
+    assert!(press >= 5);
+    assert!(
+        mouse[..press]
+            .iter()
+            .all(|m| m["params"]["type"] == "mouseMoved")
+    );
+    assert_eq!(mouse[press]["params"]["type"], "mousePressed");
+    assert_eq!(mouse[press + 1]["params"]["type"], "mouseReleased");
+    assert_eq!(mouse[press + 1]["params"]["buttons"], 0);
+    let landing = position(&mouse[press]);
+    assert_eq!(position(&mouse[press - 1]), landing);
+    assert_eq!(position(&mouse[press + 1]), landing);
+    assert!(
+        mouse[..press]
+            .iter()
+            .all(|event| position(event) != (10.0, 20.0))
+    );
+    assert_ne!(position(&mouse[press - 2]), landing);
+    assert!((1.49..=3.001).contains(&(landing.0 - 10.0).hypot(landing.1 - 20.0)));
+
+    let exact = json!({ "x": 100, "y": 90, "jitterPx": 0 });
+    let result = pi.tool("chrome_click", exact.clone()).await;
+    assert_eq!(text(&result), "Clicked 100,90.");
+    let updated = fake.calls_of("Input.dispatchMouseEvent");
+    let next = position(&updated[mouse.len()]);
+    assert!((next.0 - landing.0).hypot(next.1 - landing.1) < 10.0);
+    assert_eq!(position(updated.last().unwrap()), (100.0, 90.0));
+
+    let mut other = exact;
+    other["targetId"] = json!("USER");
+    let result = pi.tool("chrome_click", other).await;
+    assert_eq!(text(&result), "Clicked 100,90.");
+    let events = fake.calls_of("Input.dispatchMouseEvent");
+    assert_eq!(events[updated.len()]["sessionId"], "S-USER");
+    assert!(position(&events[updated.len()]).0 > 380.0);
     pi.finish().await;
 }
 

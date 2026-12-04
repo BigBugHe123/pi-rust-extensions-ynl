@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use pi_pointer_motion::{Position, Sample};
+
 use super::{Cmd, Step};
 use crate::outline::Rect;
 
@@ -9,6 +11,24 @@ pub fn search_windows() -> Cmd {
 
 pub fn active_window() -> Cmd {
     Cmd::new("xdotool", &["getactivewindow"])
+}
+
+pub fn pointer_location() -> Cmd {
+    Cmd::new("xdotool", &["getmouselocation", "--shell"])
+}
+
+fn coordinate(text: &str, name: &str) -> Option<f64> {
+    text.lines().find_map(|line| {
+        line.strip_prefix(name)?
+            .strip_prefix('=')?
+            .trim()
+            .parse()
+            .ok()
+    })
+}
+
+pub fn parse_pointer(text: &str) -> Option<Position> {
+    Some((coordinate(text, "X")?, coordinate(text, "Y")?))
 }
 
 pub fn window_name(id: i64) -> Cmd {
@@ -32,20 +52,12 @@ pub fn window_geometry(id: i64) -> Cmd {
 
 /// Parses `xdotool getwindowgeometry --shell` output.
 pub fn parse_geometry(text: &str) -> Option<Rect> {
-    let field = |name: &str| -> Option<f64> {
-        text.lines().find_map(|line| {
-            line.strip_prefix(name)?
-                .strip_prefix('=')?
-                .trim()
-                .parse()
-                .ok()
-        })
-    };
+    let (x, y) = parse_pointer(text)?;
     Some(Rect {
-        x: field("X")?,
-        y: field("Y")?,
-        w: field("WIDTH")?,
-        h: field("HEIGHT")?,
+        x,
+        y,
+        w: coordinate(text, "WIDTH")?,
+        h: coordinate(text, "HEIGHT")?,
     })
 }
 
@@ -186,6 +198,7 @@ pub fn step(window_id: i64, step: &Step) -> Result<Vec<Cmd>, String> {
             y,
             button: b,
             count,
+            ..
         } => {
             let click = x(vec![
                 "click".into(),
@@ -235,6 +248,23 @@ pub fn step(window_id: i64, step: &Step) -> Result<Vec<Cmd>, String> {
             vec![x(args)]
         }
     })
+}
+
+/// Folds the timed approach into the command that moves to the exact endpoint.
+pub fn prepend_motion(commands: &mut [Cmd], motion: &[Sample]) {
+    let (Some(first), Some((last, intermediate))) = (commands.first_mut(), motion.split_last())
+    else {
+        return;
+    };
+    let pause = |sample: &Sample| ["sleep".into(), format!("0.{:03}", sample.delay_ms)];
+    let mut args = Vec::new();
+    for sample in intermediate {
+        args.extend(pause(sample));
+        args.extend(["mousemove".into(), px(sample.point.0), px(sample.point.1)]);
+    }
+    args.extend(pause(last));
+    args.append(&mut first.args);
+    first.args = args;
 }
 
 /// Releases the left button and modifiers after a failed or cancelled step.

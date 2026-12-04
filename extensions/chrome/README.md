@@ -1,6 +1,6 @@
 # pi-ext-chrome
 
-Created 2026-10-30. Last updated 2026-11-04.
+Created 2026-10-30. Last updated 2026-12-04.
 
 Controls Google Chrome from pi through the Chrome DevTools Protocol (CDP) over a WebSocket. The extension connects to a Chrome that listens on a remote debugging port. If no Chrome answers, it can start Chrome with a managed profile. The tools are available by default.
 
@@ -30,7 +30,7 @@ With no `targetId`, `urlIncludes`, or `titleIncludes`, a tool uses the session's
 | `chrome_navigate` | `url`, `waitUntilLoad`, `timeoutMs`, `initScript`. |
 | `chrome_evaluate` | `expression`, `awaitPromise`. |
 | `chrome_wait_for` | `kind` (`selector` or `expression`), `value`, `timeoutMs`, `intervalMs`. |
-| `chrome_click` | `uid`, `selector`, or `x`/`y`. Uses CDP mouse input. With `domFallback` (default true), a DOM `click()` runs when mouse input fails. |
+| `chrome_click` | `uid`, `selector`, or `x`/`y`. Moves the pointer before clicking. See [Click motion](#click-motion) for `moveMouse`, `jitterPx`, and `domFallback`. |
 | `chrome_type` | `text` at the end of the field. `replace`, `perCharacter`, `pressEnter`. |
 | `chrome_fill` | Replaces the field value. `submit` presses Enter. |
 | `chrome_key` | `key` and `modifiers` (`shiftKey`, `ctrlKey`, `altKey`, `metaKey`). |
@@ -46,6 +46,22 @@ Input tools accept `includeSnapshot` and `maxElements` to return a new snapshot 
 Background mode is off by default. When enabled, new tabs open in the background, and the extension blocks `chrome_tab activate`, `Page.bringToFront`, and `Target.activateTarget`. Page tools can still work on the target tab, including navigation and snapshots.
 
 Default screenshots go to `<cwd>/.pi/chrome-screenshots/<epoch-ms>.<format>`. The extension deletes default-folder captures older than `retentionDays` (default 7) and keeps the newest 20. It deletes only files whose names it made. It does not prune explicit paths.
+
+### Click motion
+
+`chrome_click` remembers the last position sent by the extension for each tab on the current browser connection. The first movement starts near the viewport center. The extension chooses the landing point before moving, uses a minimum-jerk speed profile, and blends a small correction into the end of the path. It checks the offset point again before clicking because hover can change the page. `chrome_hover` and the clicks used to focus fields also update the starting position for the next click. [Flash and Hogan, 1985](https://bpb-us-e1.wpmucdn.com/sites.mit.edu/dist/5/1384/files/2025/02/1985-the-coordination-of-arm-movements-an-experimentally-confirmed-mathematical-model.pdf)
+
+| Parameter | Default | Use |
+| --- | --- | --- |
+| `uid` or `selector` | | Use an element `uid` from a fresh snapshot or a CSS selector. This works well for small targets and targets close together. |
+| `x` and `y` | | Provide the approximate target center in CSS pixels from the top-left of the viewport. Let the extension choose any offset. |
+| `moveMouse` | `true` | Set `false` to click the given coordinates or element center immediately, with a single move event. |
+| `jitterPx` | `3` | Maximum offset from the target center, in CSS pixels from `0` to `20`. Applies when `moveMouse` is `true`. The extension uses a nearby point on the same element when one passes the hit check, and otherwise uses the center. Set `0` for an exact click with smooth movement. |
+| `domFallback` | `true` | Allow a DOM `click()` when mouse input fails for a `uid` or `selector`. Set `false` to require mouse input. |
+
+- To click an element with the default movement, pass `{"uid":"e7"}`.
+- To move smoothly and land exactly at a viewport point, pass `{"x":320,"y":180,"jitterPx":0}`.
+- To click that point immediately, pass `{"x":320,"y":180,"moveMouse":false}`.
 
 ## Command
 

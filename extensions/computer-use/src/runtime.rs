@@ -1,19 +1,24 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use pi_ext_sdk::{Host, Snapshot};
+use pi_pointer_motion::Position;
 use serde_json::Value;
 
 use crate::browser::Managed;
 use crate::config::{self, Config, Loaded};
 use crate::state::Store;
 
+type PagePointers = BTreeMap<(u16, String), Position>;
+
 #[derive(Default)]
 pub struct Runtime {
     store: Mutex<Store>,
     loaded: Mutex<Loaded>,
     browser: Mutex<Option<Managed>>,
+    page_pointers: Mutex<PagePointers>,
     pub live: tokio::sync::Mutex<()>,
     trust_noted: AtomicBool,
     input_allowed: AtomicBool,
@@ -32,6 +37,10 @@ impl Runtime {
 
     pub fn browser(&self) -> MutexGuard<'_, Option<Managed>> {
         lock(&self.browser)
+    }
+
+    pub fn page_pointers(&self) -> MutexGuard<'_, PagePointers> {
+        lock(&self.page_pointers)
     }
 
     /// True after the user allowed desktop input in this session.

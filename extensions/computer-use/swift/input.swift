@@ -40,6 +40,10 @@ func post(_ event: CGEvent?) throws {
     event.post(tap: .cghidEventTap)
 }
 
+func movePointer(_ at: CGPoint) throws {
+    try post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left))
+}
+
 func mouseTypes(_ button: String) -> (CGEventType, CGEventType, CGMouseButton) {
     switch button {
     case "right": return (.rightMouseDown, .rightMouseUp, .right)
@@ -72,6 +76,7 @@ func drag(_ step: JSON) throws {
         CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: last, mouseButton: .left)?
             .post(tap: .cghidEventTap)
     }
+    try movePointer(first)
     try post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: first, mouseButton: .left))
     for next in points.dropFirst() {
         usleep(16_000)
@@ -152,10 +157,16 @@ func act(_ args: JSON) throws -> JSON {
     for (index, step) in steps.enumerated() {
         let op = step["op"] as? String ?? ""
         do {
+            let motion = (step["motion"] as? [JSON]) ?? []
+            for (index, sample) in motion.enumerated() {
+                let delay = min(16, max(0, number(sample["delayMs"])))
+                usleep(UInt32(delay) * 1_000)
+                if index + 1 < motion.count { try movePointer(point(sample)) }
+            }
             switch op {
             case "press", "setText", "focus": _ = try semanticStep(op, step, args)
             case "click": try click(step)
-            case "move": try post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point(step), mouseButton: .left))
+            case "move": try movePointer(point(step))
             case "drag": try drag(step)
             case "scroll": try scroll(step)
             case "type": try typeText(step["text"] as? String ?? "")

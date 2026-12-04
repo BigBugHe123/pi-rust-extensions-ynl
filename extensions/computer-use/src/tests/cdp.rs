@@ -9,6 +9,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::act::UiAction;
 use crate::outline::Outline;
+use crate::runtime::Runtime;
 use crate::state::{Capture, Observation, Target};
 use crate::{page, page_act};
 
@@ -26,6 +27,15 @@ fn reply(request: &Value) -> Value {
                   "frame": { "x": 10, "y": 10, "w": 50, "h": 20 }, "children": [] }
             ] }
         } } }),
+        "Runtime.evaluate" if expression.contains("getBoundingClientRect") => {
+            json!({ "result": { "value": [35.0, 20.0] } })
+        }
+        "Runtime.evaluate" if expression.contains("const candidates = ") => {
+            let (_, candidates) = expression.split_once("const candidates = ").unwrap();
+            let (candidates, _) = candidates.split_once(';').unwrap();
+            let points: Value = serde_json::from_str(candidates).unwrap();
+            json!({ "result": { "value": points[0] } })
+        }
         "Runtime.evaluate" => json!({ "result": { "value": true } }),
         "Page.captureScreenshot" => {
             json!({ "data": base64::engine::general_purpose::STANDARD.encode(JPEG) })
@@ -103,16 +113,34 @@ async fn page_look_and_act_over_cdp() {
         { "action": "press", "ref": "@e2" },
         { "action": "typeText", "text": "hi" },
         { "action": "keypress", "keys": ["cmd+a"] },
-        { "action": "click", "x": 150, "y": 100 }
+        { "action": "click", "x": 180, "y": 100, "jitterPx": 0 }
     ]))
     .unwrap();
-    let outcomes = page_act::act(&observation, &actions, &cancel)
+    let rt = Runtime::default();
+    let outcomes = page_act::act(&rt, &observation, &actions, &cancel)
         .await
         .unwrap();
     assert!(
         outcomes.iter().all(|o| o["outcome"] == "worked"),
         "{outcomes:?}"
     );
+
+    let exact_len = log.lock().unwrap().len();
+    let click_ref = serde_json::from_value(json!({ "action": "click", "ref": "@e2" })).unwrap();
+    let moved = page_act::act(&rt, &observation, &[click_ref], &cancel)
+        .await
+        .unwrap();
+    assert_eq!(moved[0]["outcome"], "worked", "{moved:?}");
+
+    let direct_start = log.lock().unwrap().len();
+    let direct_click = serde_json::from_value(json!({
+        "action": "click", "x": 120, "y": 100, "moveMouse": false, "jitterPx": 20
+    }))
+    .unwrap();
+    let direct = page_act::act(&rt, &observation, &[direct_click], &cancel)
+        .await
+        .unwrap();
+    assert_eq!(direct[0]["outcome"], "worked", "{direct:?}");
 
     let log = log.lock().unwrap();
     let methods: Vec<&str> = log.iter().map(|r| r["method"].as_str().unwrap()).collect();
@@ -136,8 +164,30 @@ async fn page_look_and_act_over_cdp() {
         .unwrap();
     assert_eq!(
         (press["params"]["x"].as_f64(), press["params"]["y"].as_f64()),
-        (Some(400.0), Some(300.0))
+        (Some(480.0), Some(300.0))
     );
+    let moved: Vec<_> = log[exact_len..direct_start]
+        .iter()
+        .filter(|call| call["method"] == "Input.dispatchMouseEvent")
+        .map(|call| &call["params"])
+        .collect();
+    assert!(moved.len() > 5);
+    assert!(moved[0]["x"].as_f64().unwrap() > 465.0);
+    let hit = moved[moved.len() - 2];
+    let offset = (hit["x"].as_f64().unwrap() - 35.0).hypot(hit["y"].as_f64().unwrap() - 20.0);
+    assert!((1.49..=3.001).contains(&offset));
+    assert_eq!(moved.last().unwrap()["buttons"], 0);
+    let direct = &log[direct_start..];
+    assert_eq!(direct.len(), 3);
+    for (event, kind) in direct
+        .iter()
+        .zip(["mouseMoved", "mousePressed", "mouseReleased"])
+    {
+        assert_eq!(event["method"], "Input.dispatchMouseEvent");
+        assert_eq!(event["params"]["type"], kind);
+        assert_eq!(event["params"]["x"].as_f64(), Some(320.0));
+        assert_eq!(event["params"]["y"].as_f64(), Some(300.0));
+    }
 }
 
 #[tokio::test]
@@ -154,7 +204,7 @@ async fn stale_browser_ref_fails_before_cdp() {
     };
     let actions: Vec<UiAction> =
         serde_json::from_value(json!([{ "action": "press", "ref": "@e1" }])).unwrap();
-    let error = page_act::act(&observation, &actions, &cancel)
+    let error = page_act::act(&Runtime::default(), &observation, &actions, &cancel)
         .await
         .unwrap_err();
     assert!(
