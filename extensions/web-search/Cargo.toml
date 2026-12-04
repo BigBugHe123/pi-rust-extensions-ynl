@@ -9,7 +9,12 @@ rust-version.workspace = true
 publish.workspace = true
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "pi-ext-web-search"
+path = "src/main.rs"
+required-features = ["standalone"]
 
 [features]
 default = ["abi"]
