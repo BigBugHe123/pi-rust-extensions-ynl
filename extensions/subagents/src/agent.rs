@@ -72,6 +72,8 @@ pub struct AgentDef {
     pub prompt_mode: PromptMode,
     /// `None` leaves the choice to pi's `contextExposure` setting.
     pub exposure: Option<Exposure>,
+    #[serde(skip)]
+    pub runtime: RuntimeOptions,
     pub source: Source,
     pub builtin: bool,
     /// Override files that changed this agent, lowest precedence first.
@@ -114,8 +116,73 @@ pub struct AgentPatch {
     pub max_turns: Option<u32>,
     pub prompt_mode: Option<PromptMode>,
     pub exposure: Option<Exposure>,
+    pub runtime: RuntimeOptions,
     /// An `exposure` value that is not `direct` or `deferred`.
     pub bad_exposure: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RuntimeOptions {
+    pub enabled: Option<bool>,
+    pub load_skills: Option<bool>,
+    pub skill_paths: Option<Vec<String>>,
+    pub load_extensions: Option<bool>,
+    pub extension_paths: Option<Vec<String>>,
+    pub mcp: Option<bool>,
+    pub codemode: Option<String>,
+    pub inherit_context: Option<bool>,
+    pub background: Option<bool>,
+}
+
+impl RuntimeOptions {
+    fn read(fm: &Frontmatter) -> Self {
+        let switch = |key| match fm.text(key)?.to_ascii_lowercase().as_str() {
+            "true" | "on" | "all" => Some(true),
+            "false" | "off" | "none" => Some(false),
+            _ => None,
+        };
+        let paths = |path_key, names_key| {
+            fm.get(path_key).map(|value| value.as_list()).or_else(|| {
+                fm.get(names_key)
+                    .filter(|value| {
+                        !value.as_list().iter().any(|name| {
+                            matches!(
+                                name.as_str(),
+                                "*" | "all" | "on" | "true" | "off" | "false" | "none"
+                            )
+                        })
+                    })
+                    .map(|_| Vec::new())
+            })
+        };
+        Self {
+            enabled: switch("enabled"),
+            load_skills: switch("loadSkills").or_else(|| switch("skills")),
+            skill_paths: paths("skillPaths", "skills"),
+            load_extensions: switch("loadExtensions").or_else(|| switch("extensions")),
+            extension_paths: paths("extensionPaths", "extensions"),
+            mcp: switch("mcp"),
+            codemode: fm.text("codemode").map(|value| match value.as_str() {
+                "true" => "on".to_owned(),
+                "false" => "off".to_owned(),
+                _ => value,
+            }),
+            inherit_context: switch("inheritContext"),
+            background: switch("runInBackground"),
+        }
+    }
+
+    fn apply(self, target: &mut Self) {
+        target.enabled = self.enabled.or(target.enabled);
+        target.load_skills = self.load_skills.or(target.load_skills);
+        target.skill_paths = self.skill_paths.or(target.skill_paths.take());
+        target.load_extensions = self.load_extensions.or(target.load_extensions);
+        target.extension_paths = self.extension_paths.or(target.extension_paths.take());
+        target.mcp = self.mcp.or(target.mcp);
+        target.codemode = self.codemode.or(target.codemode.take());
+        target.inherit_context = self.inherit_context.or(target.inherit_context);
+        target.background = self.background.or(target.background);
+    }
 }
 
 impl AgentPatch {
@@ -143,14 +210,18 @@ impl AgentPatch {
             max_turns: fm
                 .text("maxTurns")
                 .and_then(|turns| turns.trim().parse().ok()),
-            prompt_mode: fm.text("systemPromptMode").map(|mode| {
-                if mode.trim().eq_ignore_ascii_case("replace") {
-                    PromptMode::Replace
-                } else {
-                    PromptMode::Append
-                }
-            }),
+            prompt_mode: fm
+                .text("systemPromptMode")
+                .or_else(|| fm.text("promptMode"))
+                .map(|mode| {
+                    if mode.trim().eq_ignore_ascii_case("replace") {
+                        PromptMode::Replace
+                    } else {
+                        PromptMode::Append
+                    }
+                }),
             exposure: exposure.and_then(Exposure::parse),
+            runtime: RuntimeOptions::read(fm),
             bad_exposure: exposure
                 .filter(|raw| Exposure::parse(raw).is_none())
                 .map(str::to_owned),
@@ -182,6 +253,7 @@ impl AgentPatch {
         if let Some(mode) = self.prompt_mode {
             agent.prompt_mode = mode;
         }
+        self.runtime.apply(&mut agent.runtime);
         if let Some(exposure) = self.exposure {
             agent.exposure = Some(exposure);
         }
@@ -213,7 +285,7 @@ pub fn map_tools(names: &[String]) -> Vec<String> {
             "Glob" => "find".into(),
             "LS" => "ls".into(),
             "TodoWrite" | "TodoRead" => "todo".into(),
-            "Task" | "Agent" | "KillBash" | "KillShell" => continue,
+            "Task" | "Agent" | "KillBash" | "KillShell" | "none" => continue,
             other if other.starts_with("mcp__") => other.into(),
             other => other.to_ascii_lowercase(),
         };

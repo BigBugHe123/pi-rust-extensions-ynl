@@ -23,6 +23,21 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// How long shutdown waits for cancelled runs: above `KILL_GRACE`, below the SDK's 1.5 s limit.
 pub const SHUTDOWN_WAIT: Duration = Duration::from_millis(1400);
 
+pub(crate) fn write_context(spec: &ChildSpec) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some((path, text)) = &spec.context {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(path)?.write_all(text.as_bytes())?;
+    }
+    Ok(())
+}
+
 pub async fn execute(
     spec: &ChildSpec,
     runs: &Runs,
@@ -31,6 +46,12 @@ pub async fn execute(
     on_effect: &mut (dyn FnMut(Effect) + Send),
 ) -> Status {
     runs.update(id, |run| run.model = spec.model.clone());
+    if let Err(error) = write_context(spec) {
+        runs.update(id, |run| {
+            run.progress.error = Some(format!("cannot write parent context: {error}"))
+        });
+        return Status::Failed;
+    }
     let mut command = Command::new(&spec.program);
     command
         .args(&spec.args)
@@ -103,6 +124,12 @@ pub async fn execute_to_files(
     on_effect: &mut (dyn FnMut(Effect) + Send),
 ) -> Status {
     runs.update(id, |run| run.model = spec.model.clone());
+    if let Err(error) = write_context(spec) {
+        runs.update(id, |run| {
+            run.progress.error = Some(format!("cannot write parent context: {error}"))
+        });
+        return Status::Failed;
+    }
     let (events, stderr) = (dir.join(EVENTS_FILE), dir.join(STDERR_FILE));
     let files = std::fs::create_dir_all(dir).and_then(|()| {
         Ok((

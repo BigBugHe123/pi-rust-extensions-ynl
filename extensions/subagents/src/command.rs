@@ -12,6 +12,8 @@ use crate::messaging;
 pub struct Inherit {
     pub model: Option<String>,
     pub thinking: Option<String>,
+    pub context: Option<String>,
+    pub codemode_active: bool,
 }
 
 /// Per-call overrides from the `subagent` tool.
@@ -28,6 +30,8 @@ pub struct ChildSpec {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
+    #[serde(skip)]
+    pub context: Option<(PathBuf, String)>,
     pub model: Option<String>,
     pub thinking: Option<String>,
 }
@@ -80,7 +84,66 @@ pub fn build(input: ChildInput<'_>) -> ChildSpec {
     if let Some(thinking) = &thinking {
         args.extend(["--thinking".into(), thinking.clone()]);
     }
+    let runtime = &agent.runtime;
+    for (enabled, paths, disable, include) in [
+        (
+            runtime.load_skills,
+            &runtime.skill_paths,
+            "--no-skills",
+            "--skill",
+        ),
+        (
+            runtime.load_extensions,
+            &runtime.extension_paths,
+            "--no-extensions",
+            "--extension",
+        ),
+    ] {
+        let selected = paths
+            .as_ref()
+            .filter(|paths| !paths.iter().any(|path| path == "all"));
+        if enabled == Some(false) || selected.is_some() {
+            args.push(disable.into());
+        }
+        if enabled != Some(false) {
+            for path in selected
+                .into_iter()
+                .flatten()
+                .filter(|path| Path::new(path).is_absolute())
+            {
+                args.extend([include.into(), path.clone()]);
+            }
+        }
+    }
+    if runtime.mcp == Some(false) {
+        args.push("--no-mcp".into());
+    }
+    let codemode = match runtime.codemode.as_deref() {
+        Some("on") => Some(true),
+        Some("off") => Some(false),
+        Some("inherit") => Some(input.parent.codemode_active),
+        _ => None,
+    };
+    if codemode == Some(true) {
+        args.extend(["--extension".into(), "builtin:codemode".into()]);
+    }
+    let read_only = agent.tools.as_ref().is_some_and(|tools| {
+        tools
+            .iter()
+            .all(|tool| matches!(tool.as_str(), "read" | "find" | "grep" | "ls" | "todo"))
+    });
+    let mcp = runtime.mcp == Some(true) && !read_only;
+    if mcp {
+        args.extend(["--extension".into(), "builtin:mcp".into()]);
+    }
     let mut denied: Vec<&str> = vec!["subagent"];
+    if runtime.mcp == Some(true) && read_only {
+        args.push("--no-mcp".into());
+        denied.push("mcp__*");
+    }
+    if codemode == Some(false) {
+        denied.push("codemode");
+    }
     denied.extend(agent.disallowed_tools.iter().map(String::as_str));
     match &agent.tools {
         Some(tools) => {
@@ -89,6 +152,12 @@ pub fn build(input: ChildInput<'_>) -> ChildSpec {
                 .map(String::as_str)
                 .filter(|t| !denied.contains(t))
                 .collect();
+            if codemode == Some(true) && !tools.contains(&"codemode") {
+                tools.push("codemode");
+            }
+            if mcp && !tools.contains(&"mcp__*") {
+                tools.push("mcp__*");
+            }
             if !tools.is_empty()
                 && input.parent_address.is_some()
                 && !tools.contains(&messaging::TOOL)
@@ -101,7 +170,14 @@ pub fn build(input: ChildInput<'_>) -> ChildSpec {
                 args.extend(["--tools".into(), tools.join(",")]);
             }
         }
-        None => args.extend(["--exclude-tools".into(), denied.join(",")]),
+        None => {
+            if codemode == Some(true) {
+                args.extend(["--tools".into(), "+codemode".into()]);
+            }
+        }
+    }
+    if agent.tools.is_none() || denied.len() > 1 {
+        args.extend(["--exclude-tools".into(), denied.join(",")]);
     }
     if !agent.prompt.trim().is_empty() {
         let flag = match agent.prompt_mode {
@@ -114,6 +190,16 @@ pub fn build(input: ChildInput<'_>) -> ChildSpec {
         args.extend(["--max-turns".into(), turns.to_string()]);
     }
     args.extend(input.extra_args.iter().cloned());
+    let context = input
+        .parent
+        .context
+        .as_ref()
+        .filter(|_| runtime.inherit_context == Some(true))
+        .map(|context| {
+            let path = input.session_file.with_file_name("parent-context.txt");
+            args.push(format!("@{}", path.display()));
+            (path, context.clone())
+        });
     args.push("--".into());
     args.push(task_arg(input.task));
     let mut env = vec![
@@ -129,6 +215,7 @@ pub fn build(input: ChildInput<'_>) -> ChildSpec {
         args,
         env,
         cwd: input.cwd.to_owned(),
+        context,
         model,
         thinking,
     }

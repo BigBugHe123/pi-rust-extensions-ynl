@@ -55,7 +55,19 @@ impl App {
         if layers.project.is_none() && registry::project_agents_dir(&host.project_dir()).is_dir() {
             self.warn_untrusted(host, "project agents in .pi/ext/subagents/agents");
         }
-        registry::load(&layers)
+        let config = self.config(host);
+        let mut agents = registry::load(&layers);
+        agents.retain(|agent| {
+            if agent.source != crate::agent::Source::Builtin {
+                return agent.runtime.enabled.unwrap_or(true);
+            }
+            config.builtins_enabled
+                && !config
+                    .disabled_builtins
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(&agent.name))
+        });
+        agents
     }
 
     pub fn config(&self, host: &Host) -> Config {

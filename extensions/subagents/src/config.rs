@@ -7,6 +7,8 @@ use serde_json::{Map, Value};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub async_by_default: bool,
+    pub builtins_enabled: bool,
+    pub disabled_builtins: Vec<String>,
     pub max_parallel: usize,
     pub max_tasks: usize,
     pub max_recent_runs: usize,
@@ -22,6 +24,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             async_by_default: false,
+            builtins_enabled: true,
+            disabled_builtins: Vec::new(),
             max_parallel: 4,
             max_tasks: 8,
             max_recent_runs: 20,
@@ -48,6 +52,9 @@ pub fn load(agent_dir: &Path, project_dir: &Path, trusted: bool) -> Loaded {
     let mut ignored = Vec::new();
     let project = pi_ext_sdk::paths::project_path(project_dir, "ext/subagents.json");
     for (key, value) in read(&project) {
+        if matches!(key.as_str(), "builtInEnabled" | "disabledBuiltIns") {
+            continue;
+        }
         if !trusted && TRUSTED_KEYS.contains(&key.as_str()) {
             ignored.push(key);
             continue;
@@ -82,10 +89,20 @@ pub fn from_map(map: &Map<String, Value>) -> Config {
             .and_then(Value::as_u64)
             .map_or(default, |n| (n as usize).max(1))
     };
+    let max_parallel = num_of("maxParallel", d.max_parallel);
     Config {
+        builtins_enabled: bool_of("builtInEnabled", d.builtins_enabled),
+        disabled_builtins: map
+            .get("disabledBuiltIns")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
         async_by_default: bool_of("asyncByDefault", d.async_by_default),
-        max_parallel: num_of("maxParallel", d.max_parallel),
-        max_tasks: num_of("maxTasks", d.max_tasks),
+        max_parallel,
+        max_tasks: num_of("maxTasks", d.max_tasks.max(max_parallel)),
         max_recent_runs: num_of("maxRecentRuns", d.max_recent_runs),
         widget: bool_of("widget", d.widget),
         advertise: bool_of("advertise", d.advertise),

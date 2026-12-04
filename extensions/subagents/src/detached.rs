@@ -69,7 +69,7 @@ pub async fn launch(
             }
         };
         let session_file = store::session_file(&launch.runs_root, &id);
-        let spec = command::build(ChildInput {
+        let mut spec = command::build(ChildInput {
             agent: &job.agent,
             task: &job.task,
             run_id: &id,
@@ -81,6 +81,13 @@ pub async fn launch(
             extra_args: &launch.extra_args,
             parent_address: launch.parent_address.as_deref(),
         });
+        if let Err(error) = crate::exec::write_context(&spec) {
+            pi_ext_sdk::warn!("cannot write parent context: {error}");
+            discard(&launch.runs_root, &runs);
+            let _ = std::fs::remove_dir_all(launch.runs_root.join(&id));
+            return None;
+        }
+        spec.context = None;
         let (agent, task) = (job.agent.name.clone(), job.task.clone());
         runs.push(CallRun {
             id,

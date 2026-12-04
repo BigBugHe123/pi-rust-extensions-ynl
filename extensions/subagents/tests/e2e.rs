@@ -144,3 +144,123 @@ fn real_child_writes_its_session_file() {
         "{session}"
     );
 }
+
+#[test]
+fn configured_profile_runs_under_the_abi_plugin_and_real_child() {
+    let Some(library) = std::env::var_os("PI_SUBAGENTS_TEST_LIBRARY") else {
+        return;
+    };
+    let pi =
+        pi_bin_or_skip().expect("real pi is required when a subagents test library is supplied");
+    let library = std::fs::read(library).expect("read the subagents library");
+    let selected = TempDir::new().unwrap();
+    let selected_dir = selected.path().join("selected-review");
+    std::fs::create_dir(&selected_dir).unwrap();
+    let selected_path = selected_dir.join("SKILL.md");
+    std::fs::write(
+        &selected_path,
+        "---\nname: selected-review\ndescription: Review the selected code.\n---\nSelected.",
+    )
+    .unwrap();
+    let selected_extension = selected.path().join("selected.js");
+    let prompt_extension = |marker: &str| {
+        format!(
+            r#"export default function (pi) {{
+        pi.on("before_agent_start", (event) => ({{ systemPrompt: event.systemPrompt + "\n{marker}" }}));
+    }}"#
+        )
+    };
+    std::fs::write(
+        &selected_extension,
+        prompt_extension("Selected extension marker"),
+    )
+    .unwrap();
+    let output = Run::without_package()
+        .pi(pi)
+        .file_bytes(
+            "agent/extensions/subagents/libpi_ext_subagents.dylib",
+            library,
+        )
+        .file(
+            "agent/extensions/subagents/package.json",
+            json!({"name": "subagents", "pi": {"extensions": ["./libpi_ext_subagents.dylib"]}})
+                .to_string(),
+        )
+        .file(
+            "agent/extensions/unselected.js",
+            prompt_extension("Unselected extension marker"),
+        )
+        .file(
+            "agent/skills/unselected-review/SKILL.md",
+            "---\nname: unselected-review\ndescription: An unrelated review.\n---\nUnselected.",
+        )
+        .file(
+            "agent/ext/subagents/agents/explore.md",
+            format!(
+                "---
+name: explore
+description: Inspect the selected code.
+tools: read
+load_skills: true
+skills: [selected-review]
+skill_paths: [{}]
+load_extensions: true
+extensions: [selected]
+extension_paths: [{}]
+mcp: 'off'
+codemode: 'off'
+inherit_context: true
+prompt_mode: append
+max_turns: 2
+---
+Speak in compact sentences.
+",
+                json!(selected_path),
+                json!(selected_extension)
+            ),
+        )
+        .turns([
+            Turn::tool_call(
+                "subagent",
+                json!({"agent": "explore", "task": "Inspect the target."}),
+            ),
+            Turn::text("Child ran."),
+            Turn::text("Finished."),
+        ])
+        .prompt("Parent-only context marker")
+        .run()
+        .unwrap();
+    assert!(output.status.success(), "{}", output.stderr);
+    assert_eq!(
+        output.tool_result_text("subagent").as_deref(),
+        Some("Child ran."),
+        "{}",
+        output.stderr
+    );
+    let request = &output.requests[1];
+    assert!(request.to_string().contains("Parent-only context marker"));
+    assert!(request.to_string().contains("Inspect the target."));
+    assert!(request.to_string().contains("Speak in compact sentences."));
+    assert!(
+        output.system_prompt(1).contains("selected-review"),
+        "{}",
+        output.system_prompt(1)
+    );
+    assert!(!output.system_prompt(1).contains("unselected-review"));
+    assert!(
+        output
+            .system_prompt(0)
+            .contains("Unselected extension marker")
+    );
+    assert!(
+        output
+            .system_prompt(1)
+            .contains("Selected extension marker")
+    );
+    assert!(
+        !output
+            .system_prompt(1)
+            .contains("Unselected extension marker")
+    );
+    assert_eq!(output.tool_names(1), ["read"]);
+}

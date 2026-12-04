@@ -10,6 +10,8 @@ fn parent() -> Inherit {
     Inherit {
         model: Some("mock/parent".into()),
         thinking: Some("high".into()),
+        context: None,
+        codemode_active: false,
     }
 }
 
@@ -195,4 +197,55 @@ fn disallowed_tools_leave_the_child_tool_list() {
     let spec = args_of(&explore, &Overrides::default(), "t");
     assert!(spec.args.contains(&"--no-tools".to_owned()));
     assert_eq!(flag(&spec.args, "--tools"), None);
+}
+
+#[test]
+fn selected_skills_replace_discovery_and_can_be_cleared() {
+    let mut agent = builtin_agents().remove(0);
+    let selected = std::env::current_dir().unwrap().join("review/SKILL.md");
+    let selected = selected.to_string_lossy();
+    agent.runtime.load_skills = Some(true);
+    agent.runtime.skill_paths = Some(vec![selected.into_owned()]);
+    let spec = args_of(&agent, &Overrides::default(), "review");
+    assert!(spec.args.iter().any(|arg| arg == "--no-skills"));
+    assert_eq!(
+        flag(&spec.args, "--skill"),
+        Some(agent.runtime.skill_paths.as_ref().unwrap()[0].as_str())
+    );
+
+    agent.runtime.skill_paths = Some(vec!["all".into()]);
+    let spec = args_of(&agent, &Overrides::default(), "review");
+    assert!(
+        !spec
+            .args
+            .iter()
+            .any(|arg| arg == "--no-skills" || arg == "--skill")
+    );
+}
+
+#[test]
+fn selected_extensions_replace_discovery_and_can_be_cleared() {
+    let mut agent = builtin_agents().remove(0);
+    let path = std::env::current_dir().unwrap().join("selected.js");
+    let path = path.to_str().unwrap();
+    agent.runtime.load_extensions = Some(true);
+    agent.runtime.extension_paths = Some(vec![path.to_owned()]);
+    let spec = args_of(&agent, &Overrides::default(), "review");
+    assert!(spec.args.iter().any(|arg| arg == "--no-extensions"));
+    assert_eq!(flag(&spec.args, "--extension"), Some(path));
+
+    agent.runtime.extension_paths = Some(vec!["all".into()]);
+    let spec = args_of(&agent, &Overrides::default(), "review");
+    assert!(
+        !spec
+            .args
+            .iter()
+            .any(|arg| arg == "--no-extensions" || arg == "--extension")
+    );
+
+    agent.runtime.load_extensions = Some(false);
+    agent.runtime.extension_paths = Some(vec![path.to_owned()]);
+    let spec = args_of(&agent, &Overrides::default(), "review");
+    assert!(spec.args.iter().any(|arg| arg == "--no-extensions"));
+    assert_eq!(flag(&spec.args, "--extension"), None);
 }

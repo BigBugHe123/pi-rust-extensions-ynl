@@ -81,11 +81,24 @@ exposure: deferred        # pi-rust only: direct or deferred, see Deferred agent
 You review code...
 ```
 
+| Frontmatter | Effect |
+| --- | --- |
+| `enabled` | Include the profile in discovery and accept calls to it. Defaults to true. |
+| `load_skills`, `load_extensions` | Load the child pi's discovered skills or extensions. |
+| `mcp` | Connect the child's configured MCP servers. The plugin leaves MCP off for explicit read-only tool lists. |
+| `codemode` | Enable, disable, or follow the parent's active Code mode with `on`, `off`, or `inherit`. |
+| `inherit_context` | Include text from the parent conversation in the child's initial prompt. |
+| `run_in_background` | Default to a background call. An explicit call-time `async` wins. A batch runs in the background if any profile in it requests background execution. |
+
+Pi Web resolves a selected `skills` list to `skill_paths` when saving the profile. The plugin starts pi with `--no-skills` and an explicit `--skill` argument for each resolved path. Leaving the list unset uses normal skill discovery when skill loading is enabled. Pi Web also resolves an `extensions` list to `extension_paths`. With a list, the plugin uses `--no-extensions` and supplies each selected entry through `--extension`. MCP and Code Mode have their own switches.
+
+Omitting a resource switch retains the child pi's usual resource loading behavior. These profile options apply when the plugin starts a child.
+
 ## Command `/agents`
 
 `/agents` opens one panel. The header has two tabs, Agents and Runs (`tab` switches). `/agents runs` opens the Runs tab, and `/agents <name>` opens the form of that agent.
 
-The Agents tab shows the list on the left and the form of the selected agent on the right (stacked on terminals narrower than 100 columns). Each list row has the name, a source badge (`built-in`, `global`, `project`, or `plugin <name>` for an agent that `claude-marketplace` staged), `✎ <scope>` when a file in that scope overrides a built-in or a lower file, the model, and the exposure. The form shows every field: name, description, model, thinking, tools, denied tools (`disallowedTools`), max turns, prompt mode, exposure, and prompt. Below it are the file path, the layers, the line that the `subagents` system prompt section shows for the agent, and its recent runs.
+The Agents tab shows the list on the left and the form of the selected agent on the right (stacked on terminals narrower than 100 columns). Each list row has the name, a source badge (`built-in`, `global`, `project`, or `plugin <name>` for an agent that `claude-marketplace` staged), `✎ <scope>` when a file in that scope overrides a built-in or a lower file, the model, and the exposure. The form edits: name, description, model, thinking, tools, denied tools (`disallowedTools`), max turns, prompt mode, exposure, and prompt. Below it are the file path, the layers, the line that the `subagents` system prompt section shows for the agent, and its recent runs.
 
 | Where | Keys |
 | --- | --- |
@@ -121,6 +134,8 @@ The extension publishes its running runs as the `[Active Work]` block `subagents
 | --- | --- | --- |
 | `asyncByDefault` | `false` | Background runs when the call has no `async` |
 | `maxParallel` | `4` | Children that run at the same time per call |
+| `builtInEnabled` | `true` | Enable built-in definitions (global only) |
+| `disabledBuiltIns` | `[]` | Built-in names to disable (global only) |
 | `maxTasks` | `8` | Tasks per call |
 | `maxRecentRuns` | `20` | Finished runs kept for `/agents runs` and `status` |
 | `widget` | `true` | Show the background runs widget |

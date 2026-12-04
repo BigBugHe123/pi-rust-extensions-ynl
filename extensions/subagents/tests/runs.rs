@@ -374,10 +374,19 @@ async fn cancel_kills_the_child() {
     host.request(1, "tool.execute", execute(params, &d.cwd))
         .await;
     host.until_method("tool.update").await;
-    let pid = std::fs::read_to_string(d.fake.join("pid"))
-        .unwrap()
-        .trim()
-        .to_owned();
+    let pid_file = d.fake.join("pid");
+    let pid = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(pid) = std::fs::read_to_string(&pid_file) {
+                if let Ok(pid) = pid.trim().parse::<u32>() {
+                    break pid.to_string();
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("fake child must publish its PID before cancellation");
     host.notify("$/cancelRequest", json!({ "id": 1 })).await;
     let response = host.until_response(1).await;
     let text = response["result"]["content"][0]["text"]
@@ -536,4 +545,86 @@ async fn runs_panel_lists_runs_and_closes() {
     let close = host.until_method("ui.close").await;
     assert_eq!(close["surface"], surface);
     host.finish().await;
+}
+
+#[tokio::test]
+async fn saved_web_profile_controls_the_child_and_can_be_disabled() {
+    let d = dirs(&scripted_events("custom result"), 0);
+    let legacy = d.agent.join("agents");
+    std::fs::create_dir_all(&legacy).unwrap();
+    std::fs::write(legacy.join("settings.json"), r#"{"builtInEnabled":false}"#).unwrap();
+    std::fs::write(
+        legacy.join("explore.md"),
+        "---\nname: explore\nenabled: false\n---\n",
+    )
+    .unwrap();
+    let settings = d.agent.join("ext/subagents.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    config["disabledBuiltIns"] = json!(["advisor"]);
+    std::fs::write(&settings, config.to_string()).unwrap();
+    let path = d.agent.join("ext/subagents/agents/explore.md");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let profile = "---
+name: explore
+tools: read
+model: mock/profile
+thinking: low
+max_turns: 3
+prompt_mode: replace
+load_skills: false
+load_extensions: false
+mcp: 'on'
+codemode: 'on'
+";
+    std::fs::write(
+        &path,
+        format!("{profile}enabled: true\n---\nCustom prompt\n"),
+    )
+    .unwrap();
+    let mut host = TestHost::start(pi_ext_subagents::extension());
+    host.initialize(&d.agent, &d.cwd).await;
+    let call = |agent| execute(json!({"agent": agent, "task": "Check settings"}), &d.cwd);
+    host.request(10, "tool.execute", call("build")).await;
+    assert_eq!(
+        host.until_response(10).await["result"]["content"][0]["text"],
+        "custom result"
+    );
+    host.request(11, "tool.execute", call("advisor")).await;
+    assert_eq!(host.until_response(11).await["result"]["isError"], true);
+    let params = json!({ "agent": "explore", "task": "Check settings" });
+    host.request(1, "tool.execute", execute(params.clone(), &d.cwd))
+        .await;
+    let response = host.until_response(1).await;
+    assert_eq!(response["result"]["content"][0]["text"], "custom result");
+
+    let args = std::fs::read_to_string(d.fake.join("args")).unwrap();
+    for pair in [
+        "--model\nmock/profile",
+        "--thinking\nlow",
+        "--max-turns\n3",
+        "--system-prompt\nCustom prompt",
+        "--no-skills",
+        "--no-extensions",
+        "--no-mcp",
+        "--extension\nbuiltin:codemode",
+        "--tools\nread,codemode",
+    ] {
+        assert!(args.contains(pair), "missing {pair:?} in {args:?}");
+    }
+
+    std::fs::write(
+        &path,
+        format!("{profile}enabled: false\n---\nCustom prompt\n"),
+    )
+    .unwrap();
+    host.request(2, "tool.execute", execute(params, &d.cwd))
+        .await;
+    let response = host.until_response(2).await;
+    assert_eq!(response["result"]["isError"], true);
+    assert!(
+        response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Unknown agent")
+    );
 }

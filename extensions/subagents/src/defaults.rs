@@ -67,6 +67,7 @@ fn builtin(name: &str, description: &str, prompt: &str, tools: Option<Vec<String
         max_turns: None,
         prompt_mode: PromptMode::Append,
         exposure: None,
+        runtime: Default::default(),
         source: Source::Builtin,
         builtin: true,
         files: Vec::new(),

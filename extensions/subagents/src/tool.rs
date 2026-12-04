@@ -198,6 +198,35 @@ fn jobs_of(
     Ok((jobs, mode))
 }
 
+fn parent_context(branch: Vec<Value>) -> String {
+    use std::fmt::Write;
+    let mut transcript = String::from("Parent conversation for reference:\n");
+    for entry in branch {
+        let (label, content) = if entry["type"] == "compaction" {
+            ("summary", &entry["summary"])
+        } else {
+            let message = &entry["message"];
+            let Some(role @ ("user" | "assistant" | "toolResult")) = message["role"].as_str()
+            else {
+                continue;
+            };
+            (role, &message["content"])
+        };
+        if let Some(text) = content.as_str() {
+            let _ = writeln!(transcript, "\n{label}: {text}");
+        } else if let Some(parts) = content.as_array() {
+            for text in parts
+                .iter()
+                .filter(|part| part["type"] == "text")
+                .filter_map(|part| part["text"].as_str())
+            {
+                let _ = writeln!(transcript, "\n{label}: {text}");
+            }
+        }
+    }
+    transcript
+}
+
 async fn run(app: App, params: Params, ctx: ToolCtx) -> Result<ToolResult> {
     let host = ctx.host().clone();
     let config = app.config(&host);
@@ -217,7 +246,44 @@ async fn run(app: App, params: Params, ctx: ToolCtx) -> Result<ToolResult> {
         Ok(found) => found,
         Err(message) => return Ok(ToolResult::error(message)),
     };
-    let background = params.background.unwrap_or(config.async_by_default);
+    let background = params.background.unwrap_or_else(|| {
+        jobs.iter().any(|job| {
+            job.agent
+                .runtime
+                .background
+                .unwrap_or(config.async_by_default)
+        })
+    });
+    let codemode_active = if jobs
+        .iter()
+        .any(|job| job.agent.runtime.codemode.as_deref() == Some("inherit"))
+    {
+        match host.active_tools().await {
+            Ok(tools) => tools.iter().any(|tool| tool == "codemode"),
+            Err(error) => {
+                return Ok(ToolResult::error(format!(
+                    "Cannot read parent tools: {error}"
+                )));
+            }
+        }
+    } else {
+        false
+    };
+    let context = if jobs
+        .iter()
+        .any(|job| job.agent.runtime.inherit_context == Some(true))
+    {
+        match host.branch(None).await {
+            Ok(branch) => Some(parent_context(branch)),
+            Err(error) => {
+                return Ok(ToolResult::error(format!(
+                    "Cannot read parent session context: {error}"
+                )));
+            }
+        }
+    } else {
+        None
+    };
     let runs_root = store::runs_root(&host.agent_dir());
     store::prune(&runs_root, store::RETENTION);
     let program = match config.pi_bin.as_deref().filter(|path| !path.is_empty()) {
@@ -231,6 +297,8 @@ async fn run(app: App, params: Params, ctx: ToolCtx) -> Result<ToolResult> {
         parent: Inherit {
             model: ctx.snapshot().model_ref(),
             thinking: ctx.snapshot().thinking_level.clone(),
+            context,
+            codemode_active,
         },
         extra_args: config.extra_args.clone(),
         parent_address: config
