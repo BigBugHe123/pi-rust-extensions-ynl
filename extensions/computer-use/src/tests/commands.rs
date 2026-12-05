@@ -75,7 +75,7 @@ fn macos_helper_build_and_call() {
     );
     let call = macos::helper(Path::new("/h/bin"), "outline", &json!({ "pid": 3 }));
     assert_eq!(argv(&call), ["/h/bin", "outline", "{\"pid\":3}"]);
-    let args = macos::act_args(
+    let mut args = macos::act_args(
         &json!({ "pid": 3 }),
         &[
             Step::Click {
@@ -89,6 +89,14 @@ fn macos_helper_build_and_call() {
         ],
         None,
     );
+    let gap = args["steps"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("gapMs")
+        .unwrap()
+        .as_u64()
+        .unwrap();
+    assert!((65..=135).contains(&gap));
     assert_eq!(
         args,
         json!({ "pid": 3, "steps": [{ "op": "click", "x": 1.0, "y": 2.0, "button": "left", "count": 2 }, { "op": "release" }] })
@@ -194,22 +202,35 @@ fn linux_input_steps() {
         }),
         ["xdotool mousemove --sync 0 0", "xdotool click --repeat 3 4"]
     );
-    assert_eq!(
-        one(Step::Type { text: "-x".into() }),
-        ["xdotool type --delay 8 -- -x"]
-    );
+    let typing = one(Step::Type { text: "-x".into() });
+    assert_eq!(typing.len(), 1);
+    let delay = typing[0]
+        .strip_prefix("xdotool type --delay ")
+        .unwrap()
+        .strip_suffix(" -- -x")
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!((65..=135).contains(&delay));
     assert_eq!(
         one(Step::Keys {
             keys: vec!["cmd".into(), "a".into()]
         }),
         ["xdotool key --delay 8 -- super+a"]
     );
-    assert_eq!(
-        one(Step::Keys {
-            keys: vec!["enter".into(), "f5".into()]
-        }),
-        ["xdotool key --delay 8 -- Return F5"]
-    );
+    let sequence = one(Step::Keys {
+        keys: vec!["enter".into(), "f5".into()],
+    });
+    assert_eq!(sequence.len(), 2);
+    assert_eq!(sequence[0], "xdotool key --delay 8 -- Return");
+    let gap = sequence[1]
+        .strip_prefix("xdotool sleep 0.")
+        .unwrap()
+        .strip_suffix(" key --delay 8 -- F5")
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!((65..=135).contains(&gap));
     assert_eq!(one(Step::Activate), ["xdotool windowactivate --sync 4"]);
     assert_eq!(
         one(Step::Release),

@@ -3,13 +3,14 @@ use std::time::Duration;
 
 use base64::Engine;
 use pi_ext_sdk::{CancellationToken, Error, Result};
-use pi_pointer_motion::Position;
+use pi_pointer_motion::{Position, input_gap};
 use serde_json::{Value, json};
 
 use crate::outline::Node;
 use crate::platform::linux::{self, Capturer};
 use crate::platform::run::{helper_result, run, run_ok};
 use crate::platform::{Cmd, Step, jpeg_size, macos};
+use crate::runtime::input_pause;
 use crate::state::{Root, Target};
 
 const SHORT: Duration = Duration::from_secs(15);
@@ -36,18 +37,39 @@ pub struct Backend {
     pub cancel: CancellationToken,
 }
 
+fn typing_budget(step: &Step) -> Duration {
+    match step {
+        Step::Type { text } => Duration::from_millis(text.chars().count() as u64 * 135),
+        _ => Duration::ZERO,
+    }
+}
+
 fn target_json(target: &Target) -> Value {
     json!({ "pid": target.pid, "windowTitle": target.window_title, "frame": target.frame_points })
 }
 
 impl Backend {
     pub async fn helper(&self, command: &str, args: Value) -> Result<Value> {
+        self.helper_with_timeout(command, args, LONG).await
+    }
+
+    async fn helper_with_timeout(
+        &self,
+        command: &str,
+        args: Value,
+        timeout: Duration,
+    ) -> Result<Value> {
         let Kind::MacOs { helper } = &self.kind else {
             return Err(Error::msg(
                 "The macOS helper is not available on this platform.",
             ));
         };
-        let output = run(&macos::helper(helper, command, &args), LONG, &self.cancel).await?;
+        let output = run(
+            &macos::helper(helper, command, &args),
+            timeout,
+            &self.cancel,
+        )
+        .await?;
         helper_result(&output.stdout)
     }
 
@@ -201,7 +223,11 @@ impl Backend {
         }
         if matches!(self.kind, Kind::MacOs { .. }) {
             let result = self
-                .helper("act", macos::act_args(&target_json(target), steps, cursor))
+                .helper_with_timeout(
+                    "act",
+                    macos::act_args(&target_json(target), steps, cursor),
+                    LONG + steps.iter().map(typing_budget).sum::<Duration>(),
+                )
                 .await?;
             return Ok(result["steps"].as_array().cloned().unwrap_or_default());
         }
@@ -214,9 +240,12 @@ impl Backend {
                     break;
                 }
             };
+            if index > 0 {
+                input_pause(&self.cancel, input_gap()).await?;
+            }
             linux::prepend_motion(&mut cmds, &step.approach(&mut cursor));
             for cmd in &cmds {
-                if let Err(err) = run_ok(cmd, SHORT, &self.cancel).await {
+                if let Err(err) = run_ok(cmd, SHORT + typing_budget(step), &self.cancel).await {
                     outcomes.push(
                         json!({ "index": index, "outcome": "didnt", "error": err.message() }),
                     );

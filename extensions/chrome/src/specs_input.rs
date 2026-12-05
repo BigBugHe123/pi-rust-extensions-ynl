@@ -52,7 +52,10 @@ pub fn input_specs() -> Vec<ToolSpec> {
         ("uid", json!({ "type": "string" })),
         ("selector", json!({ "type": "string" })),
         ("replace", json!({ "type": "boolean" })),
-        ("perCharacter", json!({ "type": "boolean" })),
+        (
+            "perCharacter",
+            json!({ "type": "boolean", "default": true, "description": "Send text one character at a time. Set false to insert the whole string at once." }),
+        ),
         ("pressEnter", json!({ "type": "boolean" })),
     ];
     typing.extend(include_snapshot());
@@ -60,7 +63,10 @@ pub fn input_specs() -> Vec<ToolSpec> {
         ("text", json!({ "type": "string" })),
         ("uid", json!({ "type": "string" })),
         ("selector", json!({ "type": "string" })),
-        ("perCharacter", json!({ "type": "boolean" })),
+        (
+            "perCharacter",
+            json!({ "type": "boolean", "default": true, "description": "Send text one character at a time. Set false to insert the whole string at once." }),
+        ),
         ("submit", b("Press Enter after.")),
     ];
     fill.extend(include_snapshot());

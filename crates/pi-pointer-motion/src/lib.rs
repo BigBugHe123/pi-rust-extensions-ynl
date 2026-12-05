@@ -1,4 +1,27 @@
+use std::time::{Duration, Instant};
+
 use rand::Rng;
+
+pub fn input_gap() -> Duration {
+    Duration::from_millis(rand::thread_rng().gen_range(65..=135))
+}
+
+#[derive(Default)]
+pub struct InputCadence {
+    next: Option<Instant>,
+}
+
+impl InputCadence {
+    pub fn remaining(&self) -> Duration {
+        self.next.map_or(Duration::ZERO, |next| {
+            next.saturating_duration_since(Instant::now())
+        })
+    }
+
+    pub fn finish(&mut self) {
+        self.next = Some(Instant::now() + input_gap());
+    }
+}
 
 pub const DEFAULT_JITTER_PX: f64 = 3.0;
 pub const MAX_JITTER_PX: f64 = 20.0;
@@ -27,14 +50,19 @@ pub fn trajectory(start: Position, end: Position, correction: f64) -> Vec<Sample
     }
 
     let mut rng = rand::thread_rng();
-    let steps = (5.0 + distance / 36.0).ceil().min(22.0) as usize;
+    let duration_ms = (48.0 + 7.5 * distance.sqrt()) * rng.gen_range(0.85..=1.15);
+    let duration_ms = duration_ms.clamp(35.0, 520.0);
+    let steps = (duration_ms / 11.0).ceil().clamp(5.0, 48.0) as usize;
+    let sample_ms = duration_ms / steps as f64;
     let bend = rng.gen_range(-0.12..=0.12) * distance.min(300.0);
     let correction = if rng.gen_bool(0.5) {
         correction
     } else {
         -correction
     };
-    let delays: Vec<u32> = (0..steps).map(|_| rng.gen_range(7..=16)).collect();
+    let delays: Vec<u32> = (0..steps)
+        .map(|_| (sample_ms * rng.gen_range(0.8..=1.2)).round() as u32)
+        .collect();
     let total = delays.iter().sum::<u32>();
     let mut elapsed = 0;
     delays
@@ -71,4 +99,22 @@ pub fn landing_candidates(target: Position, radius_limit: f64) -> [Position; 12]
         let (sin, cos) = angle.sin_cos();
         (target.0 + radius * cos, target.1 + radius * sin)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_moves_take_more_time_and_slow_near_the_endpoint() {
+        let start = (0.0, 0.0);
+        let short = trajectory(start, (5.0, 0.0), 0.0);
+        let end = (800.0, 0.0);
+        let long = trajectory(start, end, 1.2);
+        let duration = |samples: &[Sample]| samples.iter().map(|s| s.delay_ms).sum::<u32>();
+        assert!(duration(&long) > duration(&short) + 85);
+        assert_eq!(long.last().unwrap().point, end);
+        assert!(long[0].point.0 < 5.0);
+        assert!(long[long.len() - 2].point.0 > 795.0);
+    }
 }

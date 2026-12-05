@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use pi_ext_sdk::{CancellationToken, Error, Result};
-use pi_pointer_motion::{Position, landing_candidates, trajectory};
+use pi_pointer_motion::{Position, input_gap, landing_candidates, trajectory};
 use serde_json::{Value, json};
 
 use crate::act::{UiAction, stale_ref};
@@ -9,7 +9,7 @@ use crate::cdp::Page;
 use crate::outline::Rect;
 use crate::page::open;
 use crate::platform::{expand_keys, image_to_screen};
-use crate::runtime::Runtime;
+use crate::runtime::{Runtime, input_pause};
 use crate::state::Observation;
 
 pub struct KeyEvent {
@@ -88,7 +88,7 @@ pub fn modifier_bit(name: &str) -> Option<u32> {
     }
 }
 
-async fn keys(page: &mut Page, raw: &[String]) -> Result<()> {
+async fn keys(page: &mut Page, raw: &[String], cancel: &CancellationToken) -> Result<()> {
     let keys = expand_keys(raw);
     let bits: Vec<u32> = keys
         .iter()
@@ -101,18 +101,43 @@ async fn keys(page: &mut Page, raw: &[String]) -> Result<()> {
     } else {
         (0, &keys[..])
     };
-    for name in list {
+    for (index, name) in list.iter().enumerate() {
+        if index > 0 {
+            input_pause(cancel, input_gap()).await?;
+        }
         let event = key_event(name).ok_or_else(|| Error::msg(format!("Unknown key '{name}'")))?;
-        let text = if modifiers & 7 == 0 {
-            event.text.clone()
+        dispatch_key(page, event, modifiers).await?;
+    }
+    Ok(())
+}
+
+async fn dispatch_key(page: &mut Page, event: KeyEvent, modifiers: u32) -> Result<()> {
+    let text = if modifiers & 7 == 0 { event.text } else { None };
+    let down = json!({ "type": if text.is_some() { "keyDown" } else { "rawKeyDown" }, "key": event.key, "code": event.code,
+        "windowsVirtualKeyCode": event.vk, "modifiers": modifiers, "text": text });
+    page.call("Input.dispatchKeyEvent", down).await?;
+    let up = json!({ "type": "keyUp", "key": event.key, "code": event.code,
+        "windowsVirtualKeyCode": event.vk, "modifiers": modifiers });
+    page.call("Input.dispatchKeyEvent", up).await?;
+    Ok(())
+}
+
+async fn type_text(page: &mut Page, text: &str, cancel: &CancellationToken) -> Result<()> {
+    for (index, ch) in text.chars().enumerate() {
+        if index > 0 {
+            input_pause(cancel, input_gap()).await?;
+        }
+        let value = ch.to_string();
+        if let Some(event) = match ch {
+            ' ' => key_event("space"),
+            ch if ch.is_ascii_graphic() => key_event(&value),
+            _ => None,
+        } {
+            dispatch_key(page, event, 0).await?;
         } else {
-            None
-        };
-        let down = json!({ "type": if text.is_some() { "keyDown" } else { "rawKeyDown" }, "key": event.key, "code": event.code,
-            "windowsVirtualKeyCode": event.vk, "modifiers": modifiers, "text": text });
-        page.call("Input.dispatchKeyEvent", down).await?;
-        let up = json!({ "type": "keyUp", "key": event.key, "code": event.code, "windowsVirtualKeyCode": event.vk, "modifiers": modifiers });
-        page.call("Input.dispatchKeyEvent", up).await?;
+            page.call("Input.insertText", json!({ "text": value }))
+                .await?;
+        }
     }
     Ok(())
 }
@@ -355,11 +380,35 @@ async fn one(
             mouse(page, "mouseReleased", at, button, count).await
         }
         ("setText", Some(i)) => {
-            let text =
-                serde_json::to_string(&action.text.clone().unwrap_or_default()).unwrap_or_default();
-            page.evaluate(&format!("window.__piCu.setText({i}, {text})"))
-                .await
-                .map(|_| ())
+            // Restored observations can refer to nodes installed by an older helper.
+            let script = format!(
+                r#"(() => {{
+                    const el = window.__piCuNodes?.[{i}];
+                    if (!el?.isConnected) throw new Error("Browser element is stale. Observe the page again.");
+                    if (!el.isContentEditable && (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.disabled || el.readOnly)) return false;
+                    el.scrollIntoView({{ block: "center", inline: "center" }});
+                    el.focus();
+                    if (el.getRootNode().activeElement !== el) return false;
+                    if (el.isContentEditable) {{
+                        const selection = el.ownerDocument.getSelection();
+                        if (!selection) return false;
+                        selection.selectAllChildren(el);
+                    }} else {{
+                        el.select();
+                    }}
+                    return true;
+                }})()"#
+            );
+            let selected = page.evaluate(&script).await?;
+            if selected != json!(true) {
+                return Err(Error::msg("Could not focus the editable browser element."));
+            }
+            let text = action.text.as_deref().unwrap_or_default();
+            if text.is_empty() {
+                keys(page, &["backspace".into()], pointer.cancel).await
+            } else {
+                type_text(page, text, pointer.cancel).await
+            }
         }
         ("setText", None) => Err(Error::msg("setText requires an editable ref.")),
         ("typeText" | "keypress", focus) => {
@@ -367,14 +416,19 @@ async fn one(
                 page.evaluate(&format!("window.__piCu.focus({i})")).await?;
             }
             if action.action == "keypress" {
-                return keys(page, action.keys.as_deref().unwrap_or_default()).await;
+                return keys(
+                    page,
+                    action.keys.as_deref().unwrap_or_default(),
+                    pointer.cancel,
+                )
+                .await;
             }
-            page.call(
-                "Input.insertText",
-                json!({ "text": action.text.clone().unwrap_or_default() }),
+            type_text(
+                page,
+                action.text.as_deref().unwrap_or_default(),
+                pointer.cancel,
             )
             .await
-            .map(|_| ())
         }
         ("scroll", _) => {
             let at = match index {
@@ -456,7 +510,15 @@ pub async fn act(
     };
     let mut outcomes = Vec::new();
     for (index, action) in actions.iter().enumerate() {
-        match one(&mut page, &mut pointer, base, action).await {
+        let result = match rt.wait_for_input(cancel).await {
+            Ok(()) => {
+                let result = one(&mut page, &mut pointer, base, action).await;
+                rt.finish_input();
+                result
+            }
+            Err(err) => Err(err),
+        };
+        match result {
             Ok(()) => {
                 outcomes.push(json!({ "index": index, "op": action.action, "outcome": "worked" }))
             }

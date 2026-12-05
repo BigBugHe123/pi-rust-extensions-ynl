@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use pi_pointer_motion::{Position, landing_candidates, trajectory};
+use pi_pointer_motion::{InputCadence, Position, landing_candidates, trajectory};
 use rand::Rng;
 use serde_json::json;
 
@@ -13,6 +13,7 @@ pub use pi_pointer_motion::{DEFAULT_JITTER_PX, MAX_JITTER_PX};
 #[derive(Default)]
 pub struct Cursor {
     position: Option<Position>,
+    pub cadence: InputCadence,
 }
 
 impl Cursor {

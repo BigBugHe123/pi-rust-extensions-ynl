@@ -2,7 +2,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
-use pi_pointer_motion::{Position, Sample};
+use pi_pointer_motion::{Position, Sample, input_gap};
 use serde_json::{Value, json};
 
 use super::{Cmd, Step};
@@ -124,8 +124,12 @@ pub fn act_args(target: &Value, steps: &[Step], mut cursor: Option<Position>) ->
     args["steps"] = Value::Array(
         steps
             .iter()
-            .map(|step| {
+            .enumerate()
+            .map(|(index, step)| {
                 let mut value = step_json(step);
+                if index > 0 {
+                    value["gapMs"] = json!(input_gap().as_millis());
+                }
                 let motion = step.approach(&mut cursor);
                 if !motion.is_empty() {
                     let samples: Vec<_> = motion

@@ -151,18 +151,34 @@ async fn default_session_drives_chrome_over_cdp() {
         text(&result).starts_with("Typed 5 character(s) into e1."),
         "{result}"
     );
+    assert!(fake.calls_of("Input.insertText").is_empty());
+    let keys = fake.calls_of("Input.dispatchKeyEvent");
+    let pressed: Vec<_> = keys
+        .iter()
+        .filter(|call| call["params"]["type"] == "keyDown")
+        .map(|call| call["params"]["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(pressed, ["h", "e", "l", "l", "o", "Enter"]);
+    assert_eq!(keys.len(), 12);
+
+    let result = pi
+        .tool(
+            "chrome_type",
+            json!({ "text": "旧输入", "perCharacter": false }),
+        )
+        .await;
+    assert_ne!(result["isError"], true);
     assert_eq!(
         fake.calls_of("Input.insertText")[0]["params"]["text"],
-        "hello"
+        "旧输入"
     );
+
+    let result = pi
+        .tool("chrome_type", json!({ "text": "\n", "perCharacter": true }))
+        .await;
+    assert_ne!(result["isError"], true);
     let keys = fake.calls_of("Input.dispatchKeyEvent");
-    assert_eq!(
-        (
-            keys[0]["params"]["key"].as_str(),
-            keys[0]["params"]["type"].as_str()
-        ),
-        (Some("Enter"), Some("keyDown"))
-    );
+    assert_eq!(keys[12]["params"]["key"], "Enter");
 
     let result = pi
         .tool(

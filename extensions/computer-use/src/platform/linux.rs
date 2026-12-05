@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use pi_pointer_motion::{Position, Sample};
+use pi_pointer_motion::{Position, Sample, input_gap};
 
 use super::{Cmd, Step};
 use crate::outline::Rect;
@@ -238,15 +238,22 @@ pub fn step(window_id: i64, step: &Step) -> Result<Vec<Cmd>, String> {
         Step::Type { text } => vec![x(vec![
             "type".into(),
             "--delay".into(),
-            "8".into(),
+            input_gap().as_millis().to_string(),
             "--".into(),
             text.clone(),
         ])],
-        Step::Keys { keys } => {
-            let mut args = s(&["key", "--delay", "8", "--"]);
-            args.extend(key_args(keys));
-            vec![x(args)]
-        }
+        Step::Keys { keys } => key_args(keys)
+            .into_iter()
+            .enumerate()
+            .map(|(index, key)| {
+                let mut args = Vec::new();
+                if index > 0 {
+                    args.extend(["sleep".into(), format!("0.{:03}", input_gap().as_millis())]);
+                }
+                args.extend(["key".into(), "--delay".into(), "8".into(), "--".into(), key]);
+                x(args)
+            })
+            .collect(),
     })
 }
 

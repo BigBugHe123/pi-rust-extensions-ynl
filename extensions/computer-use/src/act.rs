@@ -156,25 +156,24 @@ impl Planner<'_> {
                 let reference = reference.ok_or("setText requires an editable ref.")?;
                 let node = self.node(reference)?;
                 let text = action.text.clone().unwrap_or_default();
-                if self.semantic(node, node.can_set_value) {
+                if self.headless && self.semantic(node, node.can_set_value) {
                     out.push(Step::SetText {
                         path: node.path.clone(),
                         text,
                     });
                 } else {
-                    let (x, y) = self.center(node)?;
                     let select = if self.mac { "cmd" } else { "ctrl" };
-                    out.push(Step::Click {
-                        x,
-                        y,
-                        button: "left".into(),
-                        count: 1,
-                        correction: Some(0.0),
-                    });
+                    out.push(self.focus(reference)?);
                     out.push(Step::Keys {
                         keys: vec![select.into(), "a".into()],
                     });
-                    out.push(Step::Type { text });
+                    out.push(if text.is_empty() {
+                        Step::Keys {
+                            keys: vec!["backspace".into()],
+                        }
+                    } else {
+                        Step::Type { text }
+                    });
                 }
             }
             "typeText" | "keypress" => {

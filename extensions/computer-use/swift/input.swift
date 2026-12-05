@@ -103,19 +103,18 @@ func scroll(_ step: JSON) throws {
 }
 
 func typeText(_ text: String) throws {
-    let units = Array(text.utf16)
-    var start = 0
-    while start < units.count {
-        let chunk = Array(units[start..<min(start + 16, units.count)])
+    for (index, scalar) in text.unicodeScalars.enumerated() {
+        if index > 0 { usleep(UInt32.random(in: 65_000...135_000)) }
+        let character = String(scalar)
+        let code = keyCodes[character.lowercased()] ?? 0
+        let units = Array(character.utf16)
         for keyDown in [true, false] {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: keyDown)
-            chunk.withUnsafeBufferPointer { buffer in
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: keyDown)
+            units.withUnsafeBufferPointer { buffer in
                 event?.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: buffer.baseAddress)
             }
             try post(event)
         }
-        start += 16
-        usleep(8_000)
     }
 }
 
@@ -145,9 +144,9 @@ func keypress(_ raw: [String]) throws {
         try pressKey(last, flags: CGEventFlags(mods))
         return
     }
-    for key in keys {
+    for (index, key) in keys.enumerated() {
+        if index > 0 { usleep(UInt32.random(in: 65_000...135_000)) }
         try pressKey(key, flags: [])
-        usleep(8_000)
     }
 }
 
@@ -157,9 +156,10 @@ func act(_ args: JSON) throws -> JSON {
     for (index, step) in steps.enumerated() {
         let op = step["op"] as? String ?? ""
         do {
+            usleep(UInt32(number(step["gapMs"])) * 1_000)
             let motion = (step["motion"] as? [JSON]) ?? []
             for (index, sample) in motion.enumerated() {
-                let delay = min(16, max(0, number(sample["delayMs"])))
+                let delay = min(20, max(0, number(sample["delayMs"])))
                 usleep(UInt32(delay) * 1_000)
                 if index + 1 < motion.count { try movePointer(point(sample)) }
             }
@@ -181,7 +181,6 @@ func act(_ args: JSON) throws -> JSON {
             outcomes.append(["index": index, "op": op, "outcome": "didnt", "error": error.message])
             break
         }
-        usleep(30_000)
     }
     return ["steps": outcomes]
 }

@@ -94,18 +94,6 @@
   window.__piCu = {
     press: (i) => { node(i).click(); return true; },
     focus: (i) => { node(i).focus(); return document.activeElement === node(i); },
-    setText: (i, text) => {
-      const el = node(i);
-      el.focus();
-      if (el.isContentEditable) el.innerText = text;
-      else {
-        const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        Object.getOwnPropertyDescriptor(proto, "value").set.call(el, text);
-      }
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      return true;
-    },
   };
   return { title: document.title, url: location.href, viewport: { w: innerWidth, h: innerHeight }, root };
 })()
