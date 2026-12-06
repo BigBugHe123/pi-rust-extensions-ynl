@@ -9,6 +9,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::act::UiAction;
 use crate::outline::Outline;
+use crate::runtime::Runtime;
 use crate::state::{Capture, Observation, Target};
 use crate::{page, page_act};
 
@@ -23,9 +24,19 @@ fn reply(request: &Value) -> Value {
             "title": "Shop", "url": "https://a.test/", "viewport": { "w": 800, "h": 600 },
             "root": { "role": "web_area", "label": "Shop", "path": [], "children": [
                 { "role": "button", "label": "Buy", "canPress": true, "path": [0],
-                  "frame": { "x": 10, "y": 10, "w": 50, "h": 20 }, "children": [] }
+                  "frame": { "x": 10, "y": 10, "w": 50, "h": 20 }, "children": [] },
+                { "role": "text_field", "label": "Search", "canSetValue": true, "path": [1], "children": [] }
             ] }
         } } }),
+        "Runtime.evaluate" if expression.contains("getBoundingClientRect") => {
+            json!({ "result": { "value": [35.0, 20.0] } })
+        }
+        "Runtime.evaluate" if expression.contains("const candidates = ") => {
+            let (_, candidates) = expression.split_once("const candidates = ").unwrap();
+            let (candidates, _) = candidates.split_once(';').unwrap();
+            let points: Value = serde_json::from_str(candidates).unwrap();
+            json!({ "result": { "value": points[0] } })
+        }
         "Runtime.evaluate" => json!({ "result": { "value": true } }),
         "Page.captureScreenshot" => {
             json!({ "data": base64::engine::general_purpose::STANDARD.encode(JPEG) })
@@ -101,12 +112,13 @@ async fn page_look_and_act_over_cdp() {
     };
     let actions: Vec<UiAction> = serde_json::from_value(json!([
         { "action": "press", "ref": "@e2" },
-        { "action": "typeText", "text": "hi" },
+        { "action": "typeText", "text": "hi中👋\n" },
         { "action": "keypress", "keys": ["cmd+a"] },
-        { "action": "click", "x": 150, "y": 100 }
+        { "action": "click", "x": 180, "y": 100, "jitterPx": 0 }
     ]))
     .unwrap();
-    let outcomes = page_act::act(&observation, &actions, &cancel)
+    let rt = Runtime::default();
+    let outcomes = page_act::act(&rt, &observation, &actions, &cancel)
         .await
         .unwrap();
     assert!(
@@ -114,30 +126,108 @@ async fn page_look_and_act_over_cdp() {
         "{outcomes:?}"
     );
 
+    let exact_len = log.lock().unwrap().len();
+    let click_ref = serde_json::from_value(json!({ "action": "click", "ref": "@e2" })).unwrap();
+    let moved = page_act::act(&rt, &observation, &[click_ref], &cancel)
+        .await
+        .unwrap();
+    assert_eq!(moved[0]["outcome"], "worked", "{moved:?}");
+
+    let direct_start = log.lock().unwrap().len();
+    let direct_click = serde_json::from_value(json!({
+        "action": "click", "x": 120, "y": 100, "moveMouse": false, "jitterPx": 20
+    }))
+    .unwrap();
+    let direct = page_act::act(&rt, &observation, &[direct_click], &cancel)
+        .await
+        .unwrap();
+    assert_eq!(direct[0]["outcome"], "worked", "{direct:?}");
+
+    let replacement_start = log.lock().unwrap().len();
+    let replacements = serde_json::from_value::<Vec<UiAction>>(json!([
+        { "action": "setText", "ref": "@e3", "text": "中😀" },
+        { "action": "setText", "ref": "@e3", "text": "" }
+    ]))
+    .unwrap();
+    let outcomes = page_act::act(&rt, &observation, &replacements, &cancel)
+        .await
+        .unwrap();
+    assert!(
+        outcomes
+            .iter()
+            .all(|outcome| outcome["outcome"] == "worked")
+    );
+
     let log = log.lock().unwrap();
+    let replacement = &log[replacement_start..];
+    assert!(
+        replacement[0]["params"]["expression"]
+            .as_str()
+            .unwrap()
+            .contains("window.__piCuNodes?.[1]")
+    );
+    assert_eq!(replacement[1]["params"], json!({ "text": "中" }));
+    assert_eq!(replacement[2]["params"], json!({ "text": "😀" }));
+    assert!(
+        replacement[3]["params"]["expression"]
+            .as_str()
+            .unwrap()
+            .contains("window.__piCuNodes?.[1]")
+    );
+    assert_eq!(replacement[4]["params"]["key"], "Backspace");
+
     let methods: Vec<&str> = log.iter().map(|r| r["method"].as_str().unwrap()).collect();
     assert_eq!(
         &methods[..2],
         ["Runtime.evaluate", "Page.captureScreenshot"]
     );
     assert_eq!(log[2]["params"]["expression"], "window.__piCu.press(0)");
-    assert_eq!(log[3]["params"], json!({ "text": "hi" }));
+    assert_eq!(log[3]["params"]["key"], "h");
+    assert_eq!(log[4]["params"]["type"], "keyUp");
+    assert_eq!(log[5]["params"]["key"], "i");
+    assert_eq!(log[6]["params"]["type"], "keyUp");
+    for (index, text) in ["中", "👋", "\n"].into_iter().enumerate() {
+        assert_eq!(log[7 + index]["method"], "Input.insertText");
+        assert_eq!(log[7 + index]["params"], json!({ "text": text }));
+    }
     assert_eq!(
         (
-            log[4]["params"]["key"].as_str(),
-            log[4]["params"]["modifiers"].as_u64()
+            log[10]["params"]["key"].as_str(),
+            log[10]["params"]["modifiers"].as_u64()
         ),
         (Some("a"), Some(4))
     );
-    assert_eq!(log[4]["params"]["text"], Value::Null);
+    assert_eq!(log[10]["params"]["text"], Value::Null);
     let press = log
         .iter()
         .find(|r| r["params"]["type"] == "mousePressed")
         .unwrap();
     assert_eq!(
         (press["params"]["x"].as_f64(), press["params"]["y"].as_f64()),
-        (Some(400.0), Some(300.0))
+        (Some(480.0), Some(300.0))
     );
+    let moved: Vec<_> = log[exact_len..direct_start]
+        .iter()
+        .filter(|call| call["method"] == "Input.dispatchMouseEvent")
+        .map(|call| &call["params"])
+        .collect();
+    assert!(moved.len() > 5);
+    assert!(moved[0]["x"].as_f64().unwrap() > 465.0);
+    let hit = moved[moved.len() - 2];
+    let offset = (hit["x"].as_f64().unwrap() - 35.0).hypot(hit["y"].as_f64().unwrap() - 20.0);
+    assert!((1.49..=3.001).contains(&offset));
+    assert_eq!(moved.last().unwrap()["buttons"], 0);
+    let direct = &log[direct_start..replacement_start];
+    assert_eq!(direct.len(), 3);
+    for (event, kind) in direct
+        .iter()
+        .zip(["mouseMoved", "mousePressed", "mouseReleased"])
+    {
+        assert_eq!(event["method"], "Input.dispatchMouseEvent");
+        assert_eq!(event["params"]["type"], kind);
+        assert_eq!(event["params"]["x"].as_f64(), Some(320.0));
+        assert_eq!(event["params"]["y"].as_f64(), Some(300.0));
+    }
 }
 
 #[tokio::test]
@@ -154,7 +244,7 @@ async fn stale_browser_ref_fails_before_cdp() {
     };
     let actions: Vec<UiAction> =
         serde_json::from_value(json!([{ "action": "press", "ref": "@e1" }])).unwrap();
-    let error = page_act::act(&observation, &actions, &cancel)
+    let error = page_act::act(&Runtime::default(), &observation, &actions, &cancel)
         .await
         .unwrap_err();
     assert!(

@@ -15,7 +15,7 @@ const MODEL: &str = "mock-model";
 
 /// Builder for one run. `run()` returns the JSON events, the provider requests, and stderr.
 pub struct Run {
-    binary: PathBuf,
+    binary: Option<PathBuf>,
     args: Vec<String>,
     env: BTreeMap<String, String>,
     turns: Vec<Turn>,
@@ -24,14 +24,22 @@ pub struct Run {
     pi_args: Vec<String>,
     timeout: Duration,
     pi: PathBuf,
-    files: Vec<(PathBuf, String)>,
+    files: Vec<(PathBuf, Vec<u8>)>,
 }
 
 impl Run {
     /// A run whose package lists `binary` in `pi.native`.
     pub fn new(binary: impl Into<PathBuf>) -> Self {
         Self {
-            binary: binary.into(),
+            binary: Some(binary.into()),
+            ..Self::without_package()
+        }
+    }
+
+    /// A run with no generated native package. Add manually installed fixtures with `file()`.
+    pub fn without_package() -> Self {
+        Self {
+            binary: None,
             args: Vec::new(),
             env: BTreeMap::from([("PI_EXT_LOG".into(), "1".into())]),
             turns: Vec::new(),
@@ -80,8 +88,13 @@ impl Run {
 
     /// A file written before pi starts. `path` is relative to the run root: `work/...` is in
     /// the cwd and `agent/...` in the agent dir. Files are written last and replace generated ones.
-    pub fn file(mut self, path: impl Into<PathBuf>, content: impl Into<String>) -> Self {
-        self.files.push((path.into(), content.into()));
+    pub fn file(self, path: impl Into<PathBuf>, content: impl Into<String>) -> Self {
+        self.file_bytes(path, content.into().into_bytes())
+    }
+
+    /// A binary fixture written at a path relative to the run root.
+    pub fn file_bytes(mut self, path: impl Into<PathBuf>, content: Vec<u8>) -> Self {
+        self.files.push((path.into(), content));
         self
     }
 
@@ -148,17 +161,22 @@ impl Run {
     }
 
     fn write_files(&self, root: &Path, url: &str) -> std::io::Result<()> {
-        for dir in ["agent", "work", "pkg"] {
+        for dir in ["agent", "work"] {
             std::fs::create_dir_all(root.join(dir))?;
         }
         let models = json!({"providers": {PROVIDER: {"baseUrl": url, "api": "openai-completions", "apiKey": "e2e-key",
             "models": [{"id": MODEL, "contextWindow": 100000, "maxTokens": 4000}]}}});
         std::fs::write(root.join("agent/models.json"), models.to_string())?;
-        let native = json!({"command": self.binary, "args": self.args, "env": self.env});
-        let package = json!({"name": "e2e", "pi": {"native": [native]}});
-        std::fs::write(root.join("pkg/package.json"), package.to_string())?;
-        let mut settings = json!({"defaultProvider": PROVIDER, "defaultModel": MODEL,
-            "packages": [root.join("pkg").display().to_string()]});
+        let mut settings =
+            json!({"defaultProvider": PROVIDER, "defaultModel": MODEL, "packages": []});
+        if let Some(binary) = &self.binary {
+            let pkg = root.join("pkg");
+            std::fs::create_dir(&pkg)?;
+            let native = json!({"command": binary, "args": self.args, "env": self.env});
+            let package = json!({"name": "e2e", "pi": {"native": [native]}});
+            std::fs::write(pkg.join("package.json"), package.to_string())?;
+            settings["packages"] = json!([pkg.display().to_string()]);
+        }
         if let (Some(target), Some(extra)) = (settings.as_object_mut(), self.settings.as_object()) {
             target.extend(extra.clone());
         }

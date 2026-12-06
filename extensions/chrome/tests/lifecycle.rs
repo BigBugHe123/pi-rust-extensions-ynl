@@ -2,7 +2,7 @@ mod common;
 
 use common::Pi;
 use common::fake_cdp::FakeCdp;
-use pi_ext_chrome::extension;
+use pi_ext_chrome::{TOOL_NAMES, extension};
 use serde_json::json;
 
 #[tokio::test]
@@ -49,7 +49,7 @@ async fn untrusted_project_config_is_ignored() {
         doctor.contains("DevTools: reachable, FakeChrome/1.0"),
         "{doctor}"
     );
-    assert!(doctor.contains("Authorization: locked"), "{doctor}");
+    assert!(doctor.contains("Authorization: until revoked"), "{doctor}");
     pi.finish().await;
 }
 
@@ -64,36 +64,29 @@ async fn session_switch_resets_grant_and_tabs() {
     pi.initialize(agent.path()).await;
     pi.event("session_start", json!({ "reason": "startup" }))
         .await;
-    pi.command("authorize 30m").await;
-    pi.command("background off").await;
+    pi.command("background on").await;
     pi.tool(
         "chrome_tab",
         json!({ "action": "new", "url": "https://a.dev" }),
     )
     .await;
-    assert_eq!(fake.calls_of("Target.activateTarget").len(), 1);
+    assert!(fake.calls_of("Target.activateTarget").is_empty());
 
     pi.session_id = "s2".to_owned();
     pi.event("session_start", json!({ "reason": "new" })).await;
-    assert_eq!(pi.chrome_active(), 0);
+    assert_eq!(pi.chrome_active(), TOOL_NAMES.len());
     assert_eq!(
         fake.calls_of("Target.closeTarget")[0]["params"]["targetId"],
         "T1"
     );
     let result = pi.tool("chrome_tab", json!({ "action": "list" })).await;
-    assert_eq!(result["isError"], true);
+    assert_ne!(result["isError"], true);
 
-    pi.command("authorize 30m").await;
     pi.tool("chrome_tab", json!({ "action": "new" })).await;
     assert_eq!(
         fake.calls_of("Target.activateTarget").len(),
         1,
-        "background resets to on"
-    );
-    let entry = &pi.branch.last().unwrap()["data"];
-    assert_eq!(
-        (entry["action"].as_str(), entry["sessionId"].as_str()),
-        (Some("authorized"), Some("s2"))
+        "background resets to off"
     );
     pi.finish().await;
 }

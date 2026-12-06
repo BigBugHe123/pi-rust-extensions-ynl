@@ -163,7 +163,8 @@ pub fn register(ext: Extension, registry: Arc<Registry>) -> Extension {
                     trigger_on_completion: false,
                     ..StartOptions::default()
                 };
-                match registry.start(options, &ctx.snapshot().cwd).await {
+                let runner = ctx.host().extension_runner();
+                match registry.start_with_runner(options, &ctx.snapshot().cwd, runner.as_ref()).await {
                     Ok(task) => {
                         let _ = ui::refresh(ctx.host(), &registry).await;
                         report(ctx.host(), started_text(&task), false).await

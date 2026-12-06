@@ -15,7 +15,7 @@ pub mod store;
 mod update;
 pub mod widget;
 
-use std::process::ExitCode;
+use std::{path::Path, process::ExitCode};
 
 use pi_ext_sdk::prelude::*;
 
@@ -141,11 +141,18 @@ pub fn extension(config: Config, scope: Option<String>) -> Extension {
     ext
 }
 
-pub fn main() -> ExitCode {
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let config = config::load(&pi_ext_sdk::paths::agent_dir(), &cwd);
+pub fn configured_extension(agent_dir: &Path, cwd: &Path) -> Extension {
+    let config = config::load(agent_dir, cwd);
     let scope = std::env::var(SCOPE_ENV)
         .ok()
         .filter(|s| !s.trim().is_empty());
-    extension(config, scope).run()
+    extension(config, scope)
 }
+
+pub fn main() -> ExitCode {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    configured_extension(&pi_ext_sdk::paths::agent_dir(), &cwd).run()
+}
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(configured_extension);

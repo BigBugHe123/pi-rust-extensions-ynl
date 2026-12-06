@@ -246,12 +246,15 @@ pub fn expand_env(text: &str, lookup: impl Fn(&str) -> Option<String>) -> String
     out
 }
 
-/// `$PI_BIN`, else the parent process when it is pi, else `pi` on `PATH`.
-pub fn pi_binary() -> PathBuf {
+/// `$PI_BIN`, the host executable, or `pi` on `PATH`.
+pub fn pi_binary(host_program: Option<&Path>) -> PathBuf {
     if let Some(path) = std::env::var_os("PI_BIN").filter(|p| !p.is_empty()) {
         return PathBuf::from(path);
     }
-    parent_pi().unwrap_or_else(|| PathBuf::from("pi"))
+    host_program
+        .map(Path::to_owned)
+        .or_else(parent_pi)
+        .unwrap_or_else(|| PathBuf::from("pi"))
 }
 
 fn parent_pi() -> Option<PathBuf> {

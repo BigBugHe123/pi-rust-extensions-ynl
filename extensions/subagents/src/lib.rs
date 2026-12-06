@@ -122,6 +122,27 @@ pub fn main() -> ExitCode {
     build(app).run()
 }
 
+#[cfg(feature = "abi")]
+fn run_command(library: &std::path::Path, args: &[String]) -> ExitCode {
+    let dir = args.get(1).map(String::as_str);
+    match args.first().map(String::as_str) {
+        Some(runner::DETACH_FLAG) => {
+            let launch = std::env::current_exe().map(|program| {
+                pi_ext_sdk::ExtensionRunner::library(program, library.to_path_buf())
+            });
+            runner::detach_with(dir, launch)
+        }
+        Some(runner::RUNNER_FLAG) => runner::main(dir),
+        _ => ExitCode::from(2),
+    }
+}
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| extension());
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_runner!(run_command);
+
 async fn agents_command(app: App, args: String, ctx: CommandCtx) -> Result<()> {
     let host = ctx.host().clone();
     let sub = args.trim();

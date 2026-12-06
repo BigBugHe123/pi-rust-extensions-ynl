@@ -5,9 +5,12 @@ use std::sync::Arc;
 
 use pi_ext_sdk::{Extension, ToolCtx, ToolSpec};
 use serde_json::json;
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::browser::{BrowserArgs, Managed};
+use crate::browser::BrowserArgs;
+#[cfg(unix)]
+use crate::browser::Managed;
 use crate::live::Live;
 use crate::runtime::Runtime;
 
@@ -57,6 +60,7 @@ async fn evaluation_rejects_a_replaced_state_before_connecting() {
 }
 
 /// Answers `/json/version` with `version` and `/json/list` with no pages.
+#[cfg(unix)]
 async fn mock_devtools(version: &'static str) -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -80,6 +84,7 @@ async fn mock_devtools(version: &'static str) -> u16 {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn launch_with_a_port_keeps_the_managed_browser() {
     let port =
         mock_devtools(r#"{"webSocketDebuggerUrl":"ws://127.0.0.1/devtools/browser/b"}"#).await;

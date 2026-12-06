@@ -132,6 +132,11 @@ fn evaluate(expression: &str) -> Result<Value, String> {
         })
     } else if expression.contains("scrollIntoView") {
         json!([10, 20])
+    } else if expression == "[innerWidth, innerHeight]" {
+        json!([800, 600])
+    } else if let Some((_, candidates)) = expression.split_once("const candidates = ") {
+        let (candidates, _) = candidates.split_once(';').unwrap();
+        serde_json::from_str::<Value>(candidates).unwrap()[0].clone()
     } else if expression.contains("readyState") || expression.contains("el.focus()") {
         json!(true)
     } else if expression.contains("location.href") {

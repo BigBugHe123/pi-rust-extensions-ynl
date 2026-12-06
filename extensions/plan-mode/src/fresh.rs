@@ -101,20 +101,11 @@ pub async fn command_context(host: &Host) -> bool {
     }
 }
 
-#[cfg(unix)]
-fn pi_pid() -> u32 {
-    std::os::unix::process::parent_id()
-}
-
-#[cfg(not(unix))]
-fn pi_pid() -> u32 {
-    0
-}
-
-fn handoff_path(agent_dir: &Path) -> PathBuf {
+fn handoff_path(agent_dir: &Path, host: &Host) -> PathBuf {
+    let pid = host.process_id().unwrap_or(0);
     pi_ext_sdk::paths::extension_dir(agent_dir, "plan-mode")
         .join("handoff")
-        .join(format!("{}.json", pi_pid()))
+        .join(format!("{pid}.json"))
 }
 
 fn current_model(host: &Host) -> Option<ModelRef> {
@@ -179,7 +170,7 @@ pub async fn start(app: &App, host: &Host, runtime: Runtime) -> Result<()> {
         retention: app.settings().retention().to_owned(),
         runtime,
     };
-    let path = handoff_path(&app.agent_dir);
+    let path = handoff_path(&app.agent_dir, host);
     if let Err(err) = write_handoff(&path, &handoff) {
         let _ = host
             .notify_error(format!("Unable to start a fresh implementation session: {err}. The source plan remains available."))
@@ -245,7 +236,7 @@ fn write_handoff(path: &Path, handoff: &Handoff) -> std::result::Result<(), Stri
 
 /// Reads and removes a fresh handoff for this new session, when one is waiting.
 async fn claim(app: &App, host: &Host) -> Option<Handoff> {
-    let path = handoff_path(&app.agent_dir);
+    let path = handoff_path(&app.agent_dir, host);
     let text = std::fs::read_to_string(&path).ok()?;
     let handoff: Handoff = serde_json::from_str(&text).ok()?;
     let fresh = crate::ids::now_ms().saturating_sub(handoff.created_at) <= MAX_AGE_MS;

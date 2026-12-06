@@ -1,4 +1,5 @@
 use pi_ext_sdk::ToolSpec;
+use pi_pointer_motion::{DEFAULT_JITTER_PX, MAX_JITTER_PX};
 use serde_json::{Value, json};
 
 fn state_id() -> Value {
@@ -21,6 +22,11 @@ fn union(values: &[&str], description: &str) -> Value {
 fn action_union() -> Value {
     let button = json!({ "anyOf": [literal("left"), literal("right"), literal("middle")] });
     let count = json!({ "type": "number", "minimum": 1, "maximum": 3 });
+    let move_mouse = json!({ "type": "boolean", "default": true, "description": "Move smoothly before clicking. Set false to click the target point immediately." });
+    let jitter_px = json!({ "type": "number", "minimum": 0, "maximum": MAX_JITTER_PX, "default": DEFAULT_JITTER_PX,
+        "description": "With moveMouse enabled, bound the browser landing offset in viewport CSS pixels. On the desktop, adjust the approach while preserving the click point. Set 0 for smooth movement with exact placement." });
+    let click_x = json!({ "type": "number", "description": "Target center measured from the left edge of the latest screenshot, in image pixels. Pass with y." });
+    let click_y = json!({ "type": "number", "description": "Target center measured from the top edge of the latest screenshot, in image pixels. Pass with x." });
     let point = object(
         json!({ "x": { "type": "number" }, "y": { "type": "number" } }),
         &["x", "y"],
@@ -28,15 +34,15 @@ fn action_union() -> Value {
     let s = |description: &str| json!({ "type": "string", "description": description });
     let any = json!([
         object(
-            json!({ "action": literal("press"), "ref": s("Actionable outline ref") }),
+            json!({ "action": literal("press"), "ref": s("Activate an actionable outline ref. Uses the element's semantic action when available.") }),
             &["action", "ref"]
         ),
         object(
-            json!({ "action": literal("click"), "ref": { "type": "string" }, "button": button, "clickCount": count }),
+            json!({ "action": literal("click"), "ref": s("Current outline ref. Prefer it when available."), "button": button, "clickCount": count, "moveMouse": move_mouse, "jitterPx": jitter_px }),
             &["action", "ref"]
         ),
         object(
-            json!({ "action": literal("click"), "x": { "type": "number" }, "y": { "type": "number" }, "button": button, "clickCount": count }),
+            json!({ "action": literal("click"), "x": click_x, "y": click_y, "button": button, "clickCount": count, "moveMouse": move_mouse, "jitterPx": jitter_px }),
             &["action", "x", "y"]
         ),
         object(
@@ -56,11 +62,11 @@ fn action_union() -> Value {
             &["action"]
         ),
         object(
-            json!({ "action": literal("drag"), "path": { "type": "array", "items": point, "minItems": 2 } }),
+            json!({ "action": literal("drag"), "path": { "type": "array", "items": point, "minItems": 2, "description": "Waypoints in screenshot pixels. The pointer moves to the first point before pressing the button." } }),
             &["action", "path"]
         ),
         object(
-            json!({ "action": literal("moveMouse"), "x": { "type": "number" }, "y": { "type": "number" } }),
+            json!({ "action": literal("moveMouse"), "x": { "type": "number", "description": "Destination X in pixels of the latest screenshot." }, "y": { "type": "number", "description": "Destination Y in pixels of the latest screenshot." } }),
             &["action", "x", "y"]
         ),
     ]);

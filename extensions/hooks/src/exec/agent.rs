@@ -2,6 +2,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use pi_ext_sdk::Host;
 use serde_json::Value;
 
 use super::command::{CommandSpec, run_command};
@@ -14,12 +15,15 @@ as needed, then end with only a JSON object: {\"ok\": true} when the condition h
 const TOOLS: &str = "read,grep,find,ls,bash";
 const MAX_TURNS: &str = "50";
 
-/// `$PI_BIN`, else the parent process when it is pi, else `pi` on `PATH`.
-pub fn pi_binary() -> PathBuf {
+/// `$PI_BIN`, the host executable, or `pi` on `PATH`.
+fn pi_binary(host: &Host) -> PathBuf {
     if let Some(path) = std::env::var_os("PI_BIN").filter(|p| !p.is_empty()) {
         return PathBuf::from(path);
     }
-    parent_pi().unwrap_or_else(|| PathBuf::from("pi"))
+    host.extension_runner()
+        .map(|runner| runner.program().to_owned())
+        .or_else(parent_pi)
+        .unwrap_or_else(|| PathBuf::from("pi"))
 }
 
 fn parent_pi() -> Option<PathBuf> {
@@ -65,6 +69,7 @@ pub fn agent_args(handler: &Value, input: &str) -> Vec<String> {
 }
 
 pub async fn run_agent(
+    host: &Host,
     handler: &Value,
     event: &str,
     input: String,
@@ -72,7 +77,7 @@ pub async fn run_agent(
     timeout: Duration,
 ) -> RawRun {
     let spec = CommandSpec {
-        command: pi_binary().display().to_string(),
+        command: pi_binary(host).display().to_string(),
         args: Some(agent_args(handler, &input)),
         stdin: String::new(),
         cwd: cwd.to_path_buf(),

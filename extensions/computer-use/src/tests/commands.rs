@@ -60,23 +60,22 @@ fn macos_helper_build_and_call() {
                 .unwrap()
                 .starts_with("helper-")
     );
-    let compile = macos::compile(Path::new("/h"));
+    let helper_dir = Path::new("/h");
+    let compile = macos::compile(helper_dir);
+    assert_eq!(&argv(&compile)[..4], ["xcrun", "swiftc", "-O", "-o"]);
     assert_eq!(
-        argv(&compile),
+        &compile.args[3..],
         [
-            "xcrun",
-            "swiftc",
-            "-O",
-            "-o",
-            "/h/pi-computer-use-helper",
-            "/h/main.swift",
-            "/h/ax.swift",
-            "/h/input.swift"
+            "pi-computer-use-helper",
+            "main.swift",
+            "ax.swift",
+            "input.swift"
         ]
+        .map(|name| helper_dir.join(name).display().to_string())
     );
     let call = macos::helper(Path::new("/h/bin"), "outline", &json!({ "pid": 3 }));
     assert_eq!(argv(&call), ["/h/bin", "outline", "{\"pid\":3}"]);
-    let args = macos::act_args(
+    let mut args = macos::act_args(
         &json!({ "pid": 3 }),
         &[
             Step::Click {
@@ -84,10 +83,20 @@ fn macos_helper_build_and_call() {
                 y: 2.0,
                 button: "left".into(),
                 count: 2,
+                correction: None,
             },
             Step::Release,
         ],
+        None,
     );
+    let gap = args["steps"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("gapMs")
+        .unwrap()
+        .as_u64()
+        .unwrap();
+    assert!((65..=135).contains(&gap));
     assert_eq!(
         args,
         json!({ "pid": 3, "steps": [{ "op": "click", "x": 1.0, "y": 2.0, "button": "left", "count": 2 }, { "op": "release" }] })
@@ -168,7 +177,8 @@ fn linux_input_steps() {
             x: 10.4,
             y: 20.6,
             button: "right".into(),
-            count: 2
+            count: 2,
+            correction: Some(1.2),
         }),
         [
             "xdotool mousemove --sync 10 21",
@@ -192,28 +202,71 @@ fn linux_input_steps() {
         }),
         ["xdotool mousemove --sync 0 0", "xdotool click --repeat 3 4"]
     );
-    assert_eq!(
-        one(Step::Type { text: "-x".into() }),
-        ["xdotool type --delay 8 -- -x"]
-    );
+    let typing = one(Step::Type { text: "-x".into() });
+    assert_eq!(typing.len(), 1);
+    let delay = typing[0]
+        .strip_prefix("xdotool type --delay ")
+        .unwrap()
+        .strip_suffix(" -- -x")
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!((65..=135).contains(&delay));
     assert_eq!(
         one(Step::Keys {
             keys: vec!["cmd".into(), "a".into()]
         }),
         ["xdotool key --delay 8 -- super+a"]
     );
-    assert_eq!(
-        one(Step::Keys {
-            keys: vec!["enter".into(), "f5".into()]
-        }),
-        ["xdotool key --delay 8 -- Return F5"]
-    );
+    let sequence = one(Step::Keys {
+        keys: vec!["enter".into(), "f5".into()],
+    });
+    assert_eq!(sequence.len(), 2);
+    assert_eq!(sequence[0], "xdotool key --delay 8 -- Return");
+    let gap = sequence[1]
+        .strip_prefix("xdotool sleep 0.")
+        .unwrap()
+        .strip_suffix(" key --delay 8 -- F5")
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!((65..=135).contains(&gap));
     assert_eq!(one(Step::Activate), ["xdotool windowactivate --sync 4"]);
     assert_eq!(
         one(Step::Release),
         ["xdotool mouseup 1 keyup super ctrl alt shift"]
     );
     assert!(linux::step(4, &Step::Press { path: vec![0] }).is_err());
+}
+
+#[test]
+fn desktop_approach_preserves_the_endpoint_and_drag_waypoints() {
+    let drag = Step::Drag {
+        path: vec![(20.0, 30.0), (40.0, 60.0)],
+    };
+    let mut cursor = Some((200.0, 180.0));
+    let motion = drag.approach(&mut cursor);
+    assert!(motion.len() > 3);
+    assert_eq!(motion.last().unwrap().point, (20.0, 30.0));
+    assert_eq!(cursor, Some((40.0, 60.0)));
+
+    let mut commands = linux::step(4, &drag).unwrap();
+    linux::prepend_motion(&mut commands, &motion);
+    assert_eq!(commands[0].args[0], "sleep");
+    assert!(
+        commands[0]
+            .args
+            .join(" ")
+            .ends_with("mousemove --sync 20 30 mousedown 1 mousemove --sync 40 60 mouseup 1")
+    );
+
+    let args = macos::act_args(&json!({}), &[drag], Some((200.0, 180.0)));
+    let step = &args["steps"][0];
+    assert!(step["motion"].as_array().unwrap().len() > 3);
+    assert_eq!(
+        step["path"],
+        json!([{ "x": 20.0, "y": 30.0 }, { "x": 40.0, "y": 60.0 }])
+    );
 }
 
 #[test]

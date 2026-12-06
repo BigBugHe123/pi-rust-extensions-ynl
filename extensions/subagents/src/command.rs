@@ -143,16 +143,18 @@ fn task_arg(task: &str) -> String {
     }
 }
 
-/// `configured` (config `piBin`), else `$PI_BIN`, else the parent process when it is pi,
-/// else `pi` on `PATH`.
-pub fn pi_binary(configured: Option<&str>) -> PathBuf {
+/// The configured executable, `$PI_BIN`, the host executable, or `pi` on `PATH`.
+pub fn pi_binary(configured: Option<&str>, host_program: Option<&Path>) -> PathBuf {
     if let Some(path) = configured.filter(|p| !p.is_empty()) {
         return PathBuf::from(path);
     }
     if let Some(path) = std::env::var_os("PI_BIN").filter(|p| !p.is_empty()) {
         return PathBuf::from(path);
     }
-    parent_pi().unwrap_or_else(|| PathBuf::from("pi"))
+    host_program
+        .map(Path::to_owned)
+        .or_else(parent_pi)
+        .unwrap_or_else(|| PathBuf::from("pi"))
 }
 
 fn parent_pi() -> Option<PathBuf> {

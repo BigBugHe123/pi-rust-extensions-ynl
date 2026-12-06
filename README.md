@@ -6,7 +6,7 @@
 
 Extensions for [pi-rust](https://github.com/yannelli/pi-rust), written in Rust.
 
-All extensions build into one binary, `pi-rust-ext`. Each release attaches the binary for each supported target, a signed `index.json`, and its signature. pi-rust checks the Ed25519 signature of the index and the SHA-256 of each download before it installs an extension.
+Marketplace releases bundle the extensions into one binary, `pi-rust-ext`. Each release attaches the binary for each supported target, a signed `index.json`, and its signature. pi-rust checks the Ed25519 signature of the index and the SHA-256 of each download before it installs an extension.
 
 ## Install an extension
 
@@ -78,11 +78,38 @@ For example, `pi install marketplace:todo`. You can also open `/extensions` in t
 | [`compact-tui`](extensions/compact-tui/README.md) | Compact animated rows for the built-in tools, a working indicator that names each step, a busy title, and a run summary. |
 | [`iterm2`](extensions/iterm2/README.md) | iTerm2 integration: tab color follows the agent state with themes and per-state colors (`/iterm2`), session badge, status bar user variables, attention requests, and `/terminal-setup`. |
 
+## Build an extension as a shared library
+
+Build the selected plugin with the `abi` feature and load the resulting library
+with a `pi-rust` host that supports the native C ABI:
+
+```sh
+cargo build --release --locked -p pi-ext-todo --lib --features abi
+pi --extension ./target/release/libpi_ext_todo.dylib
+```
+
+Use `libpi_ext_todo.so` on Linux and `pi_ext_todo.dll` on Windows. The host and
+extension must target the same OS and architecture. On Linux, use a dynamically
+linked host and the same libc for both builds.
+
+For a local install, place the library and its `package.json` under the host's
+agent directory at `extensions/todo/`. Name the library explicitly in the
+manifest, for example on macOS:
+
+```json
+{"name":"todo","pi":{"extensions":["./libpi_ext_todo.dylib"]}}
+```
+
+Build the marketplace bundle with the default Cargo features. When building a
+plugin with `abi`, its plugin dependencies should use their default features
+so only the selected plugin exports the C entry points.
+
 ## Layout
 
 | Path | Contents |
 | --- | --- |
 | `crates/pi-ext-sdk` | Rust SDK for the pi-rust native extension protocol |
+| `crates/pi-ext-abi` | C ABI exports for shared-library extensions |
 | `crates/pi-rust-ext` | The multi-call binary |
 | `extensions/<name>` | One crate for each extension |
 | `crates/marketplace-index` | Writes the release `index.json` |

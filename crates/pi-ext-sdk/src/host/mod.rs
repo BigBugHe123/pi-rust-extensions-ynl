@@ -32,6 +32,7 @@ pub(crate) struct Inner {
     pub(crate) surfaces: Surfaces,
     pub(crate) subscriptions: Subscriptions,
     next_surface: AtomicU64,
+    process_id: Option<u32>,
 }
 
 /// Handle for extension-to-host requests. Cheap to clone; usable from any task.
@@ -41,7 +42,7 @@ pub struct Host {
 }
 
 impl Host {
-    pub(crate) fn new(peer: Peer, registry: Registry) -> Self {
+    pub(crate) fn new(peer: Peer, registry: Registry, process_id: Option<u32>) -> Self {
         let inner = Inner {
             peer,
             registry: RwLock::new(registry),
@@ -50,6 +51,7 @@ impl Host {
             surfaces: Surfaces::new(),
             subscriptions: Subscriptions::default(),
             next_surface: AtomicU64::new(1),
+            process_id,
         };
         Self {
             inner: Arc::new(inner),
@@ -89,6 +91,20 @@ impl Host {
     /// The `initialize` params; `None` before pi sent them.
     pub fn init(&self) -> Option<InitParams> {
         self.inner.init.read().expect("init lock").clone()
+    }
+
+    /// The pi process ID, when available to the transport.
+    pub fn process_id(&self) -> Option<u32> {
+        self.inner.process_id
+    }
+
+    /// Command prefix for this library's separate runner process, when provided by pi.
+    pub fn extension_runner(&self) -> Option<crate::ExtensionRunner> {
+        let init = self.inner.init.read().expect("init lock");
+        let runner = init.as_ref()?.extra.get("extensionRunner")?;
+        let program = runner.get("program")?.as_str()?.into();
+        let library = runner.get("library")?.as_str()?.into();
+        Some(crate::ExtensionRunner::library(program, library))
     }
 
     /// The ctx snapshot of the most recent request from pi.

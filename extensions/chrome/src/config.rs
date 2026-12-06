@@ -98,7 +98,7 @@ impl Config {
                 .unwrap_or_else(|| state_dir.join("profile")),
             headless: file.headless.unwrap_or(false),
             extra_args: file.extra_args.unwrap_or_default(),
-            background: file.background.unwrap_or(true),
+            background: file.background.unwrap_or(false),
             default_authorize_minutes: file.default_authorize_minutes.unwrap_or(15),
             close_on_exit: file.close_on_exit.unwrap_or(true),
         }
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(config.mode, Mode::Auto);
         assert_eq!(config.port, DEFAULT_PORT);
         assert_eq!(config.user_data_dir, PathBuf::from("/a/ext/chrome/profile"));
-        assert!(config.background && config.close_on_exit && !config.headless);
+        assert!(!config.background && config.close_on_exit && !config.headless);
         assert_eq!(config.default_authorize_minutes, 15);
     }
 

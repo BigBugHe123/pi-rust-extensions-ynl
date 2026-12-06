@@ -89,3 +89,17 @@ pub fn main() -> ExitCode {
     }
     extension().run()
 }
+
+#[cfg(feature = "abi")]
+fn run_command(_library: &std::path::Path, args: &[String]) -> ExitCode {
+    match args.first().map(String::as_str) {
+        Some(runner::FLAG) => runner::main(args.get(1).map(String::as_str)),
+        _ => ExitCode::from(2),
+    }
+}
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| extension());
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_runner!(run_command);

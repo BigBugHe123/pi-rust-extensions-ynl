@@ -178,3 +178,6 @@ pub fn main() -> ExitCode {
 pub(crate) async fn notify(host: &Host, text: &str, level: NotifyType) {
     state::report(host, text, level).await;
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| extension());

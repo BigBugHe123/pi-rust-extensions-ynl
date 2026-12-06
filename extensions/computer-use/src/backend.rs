@@ -3,12 +3,14 @@ use std::time::Duration;
 
 use base64::Engine;
 use pi_ext_sdk::{CancellationToken, Error, Result};
+use pi_pointer_motion::{Position, input_gap};
 use serde_json::{Value, json};
 
 use crate::outline::Node;
 use crate::platform::linux::{self, Capturer};
 use crate::platform::run::{helper_result, run, run_ok};
 use crate::platform::{Cmd, Step, jpeg_size, macos};
+use crate::runtime::input_pause;
 use crate::state::{Root, Target};
 
 const SHORT: Duration = Duration::from_secs(15);
@@ -35,18 +37,39 @@ pub struct Backend {
     pub cancel: CancellationToken,
 }
 
+fn typing_budget(step: &Step) -> Duration {
+    match step {
+        Step::Type { text } => Duration::from_millis(text.chars().count() as u64 * 135),
+        _ => Duration::ZERO,
+    }
+}
+
 fn target_json(target: &Target) -> Value {
     json!({ "pid": target.pid, "windowTitle": target.window_title, "frame": target.frame_points })
 }
 
 impl Backend {
     pub async fn helper(&self, command: &str, args: Value) -> Result<Value> {
+        self.helper_with_timeout(command, args, LONG).await
+    }
+
+    async fn helper_with_timeout(
+        &self,
+        command: &str,
+        args: Value,
+        timeout: Duration,
+    ) -> Result<Value> {
         let Kind::MacOs { helper } = &self.kind else {
             return Err(Error::msg(
                 "The macOS helper is not available on this platform.",
             ));
         };
-        let output = run(&macos::helper(helper, command, &args), LONG, &self.cancel).await?;
+        let output = run(
+            &macos::helper(helper, command, &args),
+            timeout,
+            &self.cancel,
+        )
+        .await?;
         helper_result(&output.stdout)
     }
 
@@ -182,7 +205,7 @@ impl Backend {
             Kind::MacOs { helper } => macos::helper(
                 helper,
                 "act",
-                &macos::act_args(&json!({}), &[Step::Release]),
+                &macos::act_args(&json!({}), &[Step::Release], None),
             ),
             Kind::Linux { .. } => linux::release(),
         };
@@ -190,23 +213,39 @@ impl Backend {
     }
 
     async fn act_steps(&self, target: &Target, steps: &[Step]) -> Result<Vec<Value>> {
+        let mut cursor = if steps.iter().any(Step::has_approach) {
+            self.pointer_position().await
+        } else {
+            None
+        };
+        if self.cancel.is_cancelled() {
+            return Err(Error::msg("Operation aborted."));
+        }
         if matches!(self.kind, Kind::MacOs { .. }) {
             let result = self
-                .helper("act", macos::act_args(&target_json(target), steps))
+                .helper_with_timeout(
+                    "act",
+                    macos::act_args(&target_json(target), steps, cursor),
+                    LONG + steps.iter().map(typing_budget).sum::<Duration>(),
+                )
                 .await?;
             return Ok(result["steps"].as_array().cloned().unwrap_or_default());
         }
         let mut outcomes = Vec::new();
         for (index, step) in steps.iter().enumerate() {
-            let cmds = match linux::step(target.window_id, step) {
+            let mut cmds = match linux::step(target.window_id, step) {
                 Ok(cmds) => cmds,
                 Err(err) => {
                     outcomes.push(json!({ "index": index, "outcome": "didnt", "error": err }));
                     break;
                 }
             };
+            if index > 0 {
+                input_pause(&self.cancel, input_gap()).await?;
+            }
+            linux::prepend_motion(&mut cmds, &step.approach(&mut cursor));
             for cmd in &cmds {
-                if let Err(err) = run_ok(cmd, SHORT, &self.cancel).await {
+                if let Err(err) = run_ok(cmd, SHORT + typing_budget(step), &self.cancel).await {
                     outcomes.push(
                         json!({ "index": index, "outcome": "didnt", "error": err.message() }),
                     );
@@ -216,6 +255,18 @@ impl Backend {
             outcomes.push(json!({ "index": index, "outcome": "worked" }));
         }
         Ok(outcomes)
+    }
+
+    async fn pointer_position(&self) -> Option<Position> {
+        match self.kind {
+            Kind::MacOs { .. } => {
+                let value = self.helper("pointer", json!({})).await.ok()?;
+                Some((value["x"].as_f64()?, value["y"].as_f64()?))
+            }
+            Kind::Linux { .. } => {
+                linux::parse_pointer(&self.text(linux::pointer_location()).await.ok()?)
+            }
+        }
     }
 }
 

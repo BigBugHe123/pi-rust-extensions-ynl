@@ -74,10 +74,10 @@ pub async fn mouse(page: &Page, kind: &str, x: f64, y: f64, extra: Value) -> Res
 }
 
 pub async fn click_at(page: &Page, x: f64, y: f64) -> Result<()> {
-    let press = json!({ "button": "left", "buttons": 1, "clickCount": 1 });
-    mouse(page, "mouseMoved", x, y, json!({})).await?;
-    mouse(page, "mousePressed", x, y, press.clone()).await?;
-    mouse(page, "mouseReleased", x, y, press).await
+    let mut button = json!({ "button": "left", "buttons": 1, "clickCount": 1 });
+    mouse(page, "mousePressed", x, y, button.clone()).await?;
+    button["buttons"] = json!(0);
+    mouse(page, "mouseReleased", x, y, button).await
 }
 
 /// Runs a DOM `click()` on the element; used when trusted input fails.

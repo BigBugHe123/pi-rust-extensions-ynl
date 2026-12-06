@@ -48,6 +48,25 @@ pub fn main() -> ExitCode {
     build(registry).run()
 }
 
+#[cfg(feature = "abi")]
+fn run_command(_library: &std::path::Path, args: &[String]) -> ExitCode {
+    match args {
+        [flag, args @ ..] if flag == launch::FLAG => launch::main(
+            &args
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>(),
+        ),
+        _ => launch::main(&[]),
+    }
+}
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| extension());
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_runner!(run_command);
+
 /// Binds the registry to the session directory and starts the monitor, once.
 pub(crate) fn ensure(host: &Host, snapshot: &Snapshot, registry: &Arc<Registry>) {
     if !registry.is_bound() {

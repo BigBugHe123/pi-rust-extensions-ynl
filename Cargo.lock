@@ -737,9 +737,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "pi-ext-abi"
+version = "0.5.28"
+dependencies = [
+ "pi-ext-sdk",
+ "tokio",
+]
+
+[[package]]
 name = "pi-ext-ask-user-question"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -751,6 +760,7 @@ dependencies = [
 name = "pi-ext-background-tasks"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -765,7 +775,10 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "futures-util",
+ "pi-ext-abi",
  "pi-ext-sdk",
+ "pi-pointer-motion",
+ "rand 0.8.8",
  "reqwest",
  "serde",
  "serde_json",
@@ -779,6 +792,7 @@ name = "pi-ext-claude-marketplace"
 version = "0.5.28"
 dependencies = [
  "anyhow",
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -791,6 +805,7 @@ dependencies = [
 name = "pi-ext-compact-tui"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-sdk",
  "serde",
  "serde_json",
@@ -803,6 +818,7 @@ version = "0.5.28"
 dependencies = [
  "anyhow",
  "chrono",
+ "pi-ext-abi",
  "pi-ext-background-tasks",
  "pi-ext-e2e",
  "pi-ext-goal",
@@ -819,7 +835,9 @@ version = "0.5.28"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
+ "pi-ext-abi",
  "pi-ext-sdk",
+ "pi-pointer-motion",
  "reqwest",
  "serde",
  "serde_json",
@@ -833,6 +851,7 @@ name = "pi-ext-context-include"
 version = "0.5.28"
 dependencies = [
  "anyhow",
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -845,6 +864,7 @@ dependencies = [
 name = "pi-ext-deferred"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -865,6 +885,7 @@ dependencies = [
 name = "pi-ext-goal"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -878,6 +899,7 @@ version = "0.5.28"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "regex",
@@ -895,6 +917,7 @@ dependencies = [
 name = "pi-ext-hybrid-router"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -906,6 +929,7 @@ dependencies = [
 name = "pi-ext-iterm2"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -917,6 +941,7 @@ dependencies = [
 name = "pi-ext-lens"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -930,6 +955,7 @@ version = "0.5.28"
 dependencies = [
  "anyhow",
  "chrono",
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -942,6 +968,7 @@ dependencies = [
 name = "pi-ext-ollama"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "reqwest",
@@ -954,6 +981,7 @@ dependencies = [
 name = "pi-ext-permissions"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "regex",
@@ -968,6 +996,7 @@ dependencies = [
 name = "pi-ext-plan-mode"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-ask-user-question",
  "pi-ext-e2e",
  "pi-ext-sdk",
@@ -980,6 +1009,7 @@ dependencies = [
 name = "pi-ext-rewind"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -1004,6 +1034,7 @@ dependencies = [
 name = "pi-ext-simple-goal"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-sdk",
  "serde",
  "serde_json",
@@ -1014,6 +1045,7 @@ dependencies = [
 name = "pi-ext-ssh"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -1026,6 +1058,7 @@ dependencies = [
 name = "pi-ext-statusline"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -1037,6 +1070,7 @@ dependencies = [
 name = "pi-ext-subagents"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -1051,6 +1085,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "rand 0.8.8",
@@ -1067,6 +1102,7 @@ name = "pi-ext-timers"
 version = "0.5.28"
 dependencies = [
  "chrono",
+ "pi-ext-abi",
  "pi-ext-sdk",
  "serde",
  "serde_json",
@@ -1077,6 +1113,7 @@ dependencies = [
 name = "pi-ext-todo"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
@@ -1088,6 +1125,7 @@ dependencies = [
 name = "pi-ext-tool-results"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "regex",
@@ -1103,6 +1141,7 @@ name = "pi-ext-typesafe"
 version = "0.5.28"
 dependencies = [
  "chrono",
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "reqwest",
@@ -1116,6 +1155,7 @@ name = "pi-ext-web-search"
 version = "0.5.28"
 dependencies = [
  "anyhow",
+ "pi-ext-abi",
  "pi-ext-sdk",
  "reqwest",
  "serde",
@@ -1127,11 +1167,19 @@ dependencies = [
 name = "pi-ext-workflows"
 version = "0.5.28"
 dependencies = [
+ "pi-ext-abi",
  "pi-ext-e2e",
  "pi-ext-sdk",
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "pi-pointer-motion"
+version = "0.5.28"
+dependencies = [
+ "rand 0.8.8",
 ]
 
 [[package]]

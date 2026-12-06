@@ -1,3 +1,4 @@
 /target
 /dist
 *.pem
+.DS_Store

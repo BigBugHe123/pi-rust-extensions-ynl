@@ -123,3 +123,6 @@ pub fn extension() -> Extension {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| extension());

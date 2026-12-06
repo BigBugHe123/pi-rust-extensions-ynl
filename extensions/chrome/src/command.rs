@@ -9,11 +9,11 @@ use crate::session;
 use crate::state::Chrome;
 
 const SUBCOMMANDS: &[(&str, &str)] = &[
-    ("authorize", "Allow Chrome control for this session"),
     (
-        "revoke",
-        "Lock the chrome tools and close this session's tabs",
+        "disable",
+        "Disable Chrome tools and close this session's tabs",
     ),
+    ("authorize", "Re-enable Chrome control for this session"),
     ("doctor", "Show connection, config, and authorization state"),
     ("background", "on, off, toggle, or status"),
     ("launch", "Connect to Chrome, or start the managed profile"),
@@ -27,9 +27,10 @@ pub async fn run(chrome: Arc<Chrome>, args: String, host: Host) -> Result<()> {
     match head {
         "" => menu(&chrome, &host).await,
         "authorize" => authorize(&chrome, &host, &rest).await,
-        "revoke" => {
+        "disable" | "revoke" => {
             session::lock(&chrome, &host, "revoked").await?;
-            host.notify_info("Chrome control revoked.").await
+            host.notify_info("Chrome control disabled for this session.")
+                .await
         }
         "doctor" => host.notify_info(manage::doctor(&chrome, &host).await).await,
         "background" => background(&chrome, &host, &rest).await,
@@ -37,7 +38,7 @@ pub async fn run(chrome: Arc<Chrome>, args: String, host: Host) -> Result<()> {
         "config" => manage::config_menu(&chrome, &host).await,
         other => {
             let text = format!(
-                "Unknown subcommand '{other}'. Use /chrome authorize | revoke | doctor | background | launch | config."
+                "Unknown subcommand '{other}'. Use /chrome disable | authorize | doctor | background | launch | config."
             );
             host.notify_warning(text).await
         }
@@ -186,12 +187,15 @@ async fn background(chrome: &Chrome, host: &Host, arg: &str) -> Result<()> {
     let text = if next {
         "Background mode is on: new tabs open in the background and tools do not focus tabs."
     } else {
-        "Background mode is off: new tabs open in the front, and background=false focuses a tab."
+        "Background mode is off. Use chrome_tab activate or pass background=false to a page tool to focus an existing tab."
     };
     host.notify_info(text).await
 }
 
 async fn launch(chrome: &Chrome, host: &Host) -> Result<()> {
+    if !chrome.authorized() {
+        return host.notify_error(auth::NOT_AUTHORIZED).await;
+    }
     match chrome.ensure(host, true).await {
         Ok(_) => host.notify_info(manage::doctor(chrome, host).await).await,
         Err(err) => {

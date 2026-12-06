@@ -2,6 +2,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
+use pi_pointer_motion::{Position, Sample, input_gap};
 use serde_json::{Value, json};
 
 use super::{Cmd, Step};
@@ -96,6 +97,7 @@ pub fn step_json(step: &Step) -> Value {
             y,
             button,
             count,
+            ..
         } => {
             json!({ "op": "click", "x": x, "y": y, "button": button, "count": count })
         }
@@ -117,8 +119,35 @@ pub fn step_json(step: &Step) -> Value {
     }
 }
 
-pub fn act_args(target: &Value, steps: &[Step]) -> Value {
+pub fn act_args(target: &Value, steps: &[Step], mut cursor: Option<Position>) -> Value {
     let mut args = target.clone();
-    args["steps"] = Value::Array(steps.iter().map(step_json).collect());
+    args["steps"] = Value::Array(
+        steps
+            .iter()
+            .enumerate()
+            .map(|(index, step)| {
+                let mut value = step_json(step);
+                if index > 0 {
+                    value["gapMs"] = json!(input_gap().as_millis());
+                }
+                let motion = step.approach(&mut cursor);
+                if !motion.is_empty() {
+                    let samples: Vec<_> = motion
+                        .iter()
+                        .map(
+                            |Sample {
+                                 point: (x, y),
+                                 delay_ms,
+                             }| {
+                                json!({ "x": x, "y": y, "delayMs": delay_ms })
+                            },
+                        )
+                        .collect();
+                    value["motion"] = json!(samples);
+                }
+                value
+            })
+            .collect(),
+    );
     args
 }

@@ -32,7 +32,9 @@ pub async fn run(cx: &Context, def: &HookDef, input: String) -> RawRun {
         "http" => http::run_http(&def.handler, input, timeout, &cx.http).await,
         "prompt" => prompt::run_prompt(&cx.host, &def.event, &def.handler, input, timeout).await,
         "mcp_tool" => mcp::run_mcp_tool(&cx.host, &def.handler, &input, timeout).await,
-        "agent" => agent::run_agent(&def.handler, &def.event, input, &cx.cwd, timeout).await,
+        "agent" => {
+            agent::run_agent(&cx.host, &def.handler, &def.event, input, &cx.cwd, timeout).await
+        }
         _ => {
             let env = hook_env(cx, def);
             let args: Option<Vec<String>> =

@@ -126,7 +126,7 @@ impl Chrome {
                 .config(host)
                 .await
                 .map(|c| c.background)
-                .unwrap_or(true),
+                .unwrap_or(false),
         }
     }
 
@@ -256,10 +256,7 @@ impl Chrome {
         };
         let owned = std::mem::take(&mut *self.owned.lock().expect("owned"));
         for id in owned {
-            let params = json!({ "targetId": id });
-            let _ = cdp
-                .call("Target.closeTarget", params, None, Duration::from_secs(1))
-                .await;
+            let _ = cdp.close_target(&id, Duration::from_secs(1)).await;
         }
     }
 

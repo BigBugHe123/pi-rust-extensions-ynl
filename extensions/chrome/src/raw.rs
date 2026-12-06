@@ -56,7 +56,9 @@ pub async fn cdp(chrome: Arc<Chrome>, args: Value, ctx: ToolCtx) -> Result<ToolR
         .ok_or_else(|| anyhow!("method is required"))?;
     let host = ctx.host();
     if FRONT_METHODS.contains(&method) && chrome.background(host).await {
-        bail!("Background mode blocks {method}. Ask the user to run /chrome background off.");
+        bail!(
+            "Background mode blocks {method}. Continue with the targetId in page tools when the task can run in the background."
+        );
     }
     let params = object.get("params").cloned().unwrap_or_else(|| json!({}));
     let timeout_ms = object

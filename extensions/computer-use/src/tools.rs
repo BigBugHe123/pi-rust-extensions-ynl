@@ -124,7 +124,7 @@ impl Live<'_> {
         check_current(self, &base)?;
         let config = self.rt.config();
         let outcomes = if base.target.page_id.is_some() {
-            crate::page_act::act(&base, &args.actions, self.cancel).await?
+            crate::page_act::act(self.rt, &base, &args.actions, self.cancel).await?
         } else {
             let allowed = self.rt.input_allowed();
             let target = &base.target;
@@ -140,7 +140,10 @@ impl Live<'_> {
                 mac,
             };
             let steps = planner.plan(&args.actions).map_err(Error::msg)?;
-            backend.act(&base.target, &steps).await?
+            self.rt.wait_for_input(self.cancel).await?;
+            let result = backend.act(&base.target, &steps).await;
+            self.rt.finish_input();
+            result?
         };
         let failed = outcomes.iter().find(|o| o["outcome"] != "worked").cloned();
         let image_mode = if base.capture.width > 0 {

@@ -68,11 +68,11 @@ pub async fn execute(app: App, params: Params, ctx: ToolCtx) -> Result<ToolResul
         "background" => with_id(&params, |id| {
             let text =
                 format!("Run {id} runs in the background now and keeps going after pi quits.");
-            app.set_background(id, true).map(|()| text)
+            app.set_background(&host, id, true).map(|()| text)
         }),
         "foreground" => with_id(&params, |id| {
             let text = format!("Run {id} runs in the foreground now and stops when this pi quits.");
-            app.set_background(id, false).map(|()| text)
+            app.set_background(&host, id, false).map(|()| text)
         }),
         "resume" => match params.id.as_deref() {
             Some(id) => app

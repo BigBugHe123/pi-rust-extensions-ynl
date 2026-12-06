@@ -9,11 +9,11 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::extension::Extension;
 use crate::host::Host;
 use crate::peer::{self, Peer};
-use crate::protocol::{self, Incoming};
+use crate::protocol::{self, Message};
 use crate::surface::SurfaceEvent;
 use crate::theme::Theme;
 use crate::{debug, dispatch, warn};
@@ -85,7 +85,15 @@ where
 {
     let (tx, rx) = mpsc::unbounded_channel();
     let writer_task = peer::spawn_writer(writer, rx);
-    let state = Arc::new(State::new(Host::new(Peer::new(tx), ext.registry)));
+    #[cfg(unix)]
+    let process_id = Some(std::os::unix::process::parent_id());
+    #[cfg(not(unix))]
+    let process_id = None;
+    let state = Arc::new(State::new(Host::new(
+        Peer::new(tx),
+        ext.registry,
+        process_id,
+    )));
     debug!("extension {} started", ext.name);
     let mut lines = BufReader::new(reader).lines();
     let outcome = loop {
@@ -100,14 +108,102 @@ where
             Err(err) => break Err(err.into()),
         }
     };
+    finish(&state).await;
+    let _ = writer_task.await;
+    outcome
+}
+
+type CompleteTool = Box<dyn FnOnce(Result<Value>) + Send>;
+
+/// One tool call from the in-process adapter.
+pub struct TransportTool {
+    pub name: String,
+    pub call_id: String,
+    pub args: Value,
+    pub cancel: CancellationToken,
+    pub complete: CompleteTool,
+}
+
+struct ToolCompletion(Option<CompleteTool>);
+
+impl ToolCompletion {
+    fn finish(mut self, result: Result<Value>) {
+        if let Some(complete) = self.0.take() {
+            complete(result);
+        }
+    }
+}
+
+impl Drop for ToolCompletion {
+    fn drop(&mut self) {
+        if let Some(complete) = self.0.take() {
+            complete(Err(Error::closed()));
+        }
+    }
+}
+
+pub(crate) async fn serve_messages(
+    ext: Extension,
+    mut incoming: mpsc::UnboundedReceiver<Message>,
+    mut tools: mpsc::UnboundedReceiver<TransportTool>,
+    mut send: impl FnMut(Message) -> bool + Send + 'static,
+) {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let writer = tokio::spawn(async move {
+        while let Some(out) = rx.recv().await {
+            match out {
+                peer::Out::Message(message) => {
+                    if !send(message) {
+                        break;
+                    }
+                }
+                peer::Out::FinishTool(finish) => finish(),
+                peer::Out::Close(done) => {
+                    let _ = done.send(());
+                    break;
+                }
+            }
+        }
+    });
+    let state = Arc::new(State::new(Host::new(
+        Peer::new(tx),
+        ext.registry,
+        Some(std::process::id()),
+    )));
+    debug!("extension {} started", ext.name);
+    loop {
+        tokio::select! {
+            message = incoming.recv() => {
+                let Some(message) = message else { break };
+                if handle_message(&state, message) == Flow::Exit {
+                    break;
+                }
+            }
+            tool = tools.recv() => {
+                let Some(TransportTool { name, call_id, args, cancel, complete }) = tool else { break };
+                let complete = ToolCompletion(Some(complete));
+                let task_state = state.clone();
+                let mut tasks = state.tasks.lock().expect("tasks lock");
+                while tasks.try_join_next().is_some() {}
+                tasks.spawn(async move {
+                    let result = dispatch::direct_tool(&task_state, &name, call_id, args, cancel).await;
+                    // Deliver preceding tool updates before waking the host for the terminal result.
+                    task_state.host.inner.peer.finish_tool(move || complete.finish(result));
+                });
+            }
+        }
+    }
+    finish(&state).await;
+    let _ = writer.await;
+}
+
+async fn finish(state: &State) {
     state.host.inner.peer.fail_all();
-    drain(&state).await;
+    drain(state).await;
     state.shutdown().await;
     state.host.inner.surfaces.close_all();
     state.host.inner.subscriptions.close_all();
     state.host.inner.peer.close().await;
-    let _ = writer_task.await;
-    outcome
 }
 
 /// Lets requests read before `exit` or EOF answer, then cancels and drops the rest.
@@ -128,14 +224,20 @@ enum Flow {
 }
 
 fn handle_line(state: &Arc<State>, line: &str) -> Flow {
-    let peer = &state.host.inner.peer;
     match protocol::parse(line) {
-        Err((id, err)) => peer.respond(&id, Err(err)),
-        Ok(Incoming::Response { id, result }) => peer.complete(&id, result),
-        Ok(Incoming::Request { id, method, params }) => spawn_request(state, id, method, params),
-        Ok(Incoming::Notification { method, params }) => {
-            return notification(state, &method, params);
+        Ok(message) => handle_message(state, message),
+        Err((id, error)) => {
+            state.host.inner.peer.respond(&id, Err(error));
+            Flow::Continue
         }
+    }
+}
+
+fn handle_message(state: &Arc<State>, message: Message) -> Flow {
+    match message {
+        Message::Response { id, result } => state.host.inner.peer.complete(&id, result),
+        Message::Request { id, method, params } => spawn_request(state, id, method, params),
+        Message::Notification { method, params } => return notification(state, &method, params),
     }
     Flow::Continue
 }

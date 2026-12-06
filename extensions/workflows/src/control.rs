@@ -112,18 +112,6 @@ fn take_queued(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The process id of the pi this extension runs in; it stays the same across `/reload`.
-pub fn pi_pid() -> u32 {
-    #[cfg(unix)]
-    {
-        std::os::unix::process::parent_id()
-    }
-    #[cfg(not(unix))]
-    {
-        std::process::id()
-    }
-}
-
 fn alive_file(root: &Path, pid: u32) -> PathBuf {
     root.join("sessions").join(pid.to_string())
 }

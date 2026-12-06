@@ -1,10 +1,15 @@
+use std::time::Duration;
+
 use pi_ext_sdk::{CancellationToken, Error, Result};
+use pi_pointer_motion::{Position, input_gap, landing_candidates, trajectory};
 use serde_json::{Value, json};
 
 use crate::act::{UiAction, stale_ref};
 use crate::cdp::Page;
+use crate::outline::Rect;
 use crate::page::open;
 use crate::platform::{expand_keys, image_to_screen};
+use crate::runtime::{Runtime, input_pause};
 use crate::state::Observation;
 
 pub struct KeyEvent {
@@ -83,7 +88,7 @@ pub fn modifier_bit(name: &str) -> Option<u32> {
     }
 }
 
-async fn keys(page: &mut Page, raw: &[String]) -> Result<()> {
+async fn keys(page: &mut Page, raw: &[String], cancel: &CancellationToken) -> Result<()> {
     let keys = expand_keys(raw);
     let bits: Vec<u32> = keys
         .iter()
@@ -96,18 +101,43 @@ async fn keys(page: &mut Page, raw: &[String]) -> Result<()> {
     } else {
         (0, &keys[..])
     };
-    for name in list {
+    for (index, name) in list.iter().enumerate() {
+        if index > 0 {
+            input_pause(cancel, input_gap()).await?;
+        }
         let event = key_event(name).ok_or_else(|| Error::msg(format!("Unknown key '{name}'")))?;
-        let text = if modifiers & 7 == 0 {
-            event.text.clone()
+        dispatch_key(page, event, modifiers).await?;
+    }
+    Ok(())
+}
+
+async fn dispatch_key(page: &mut Page, event: KeyEvent, modifiers: u32) -> Result<()> {
+    let text = if modifiers & 7 == 0 { event.text } else { None };
+    let down = json!({ "type": if text.is_some() { "keyDown" } else { "rawKeyDown" }, "key": event.key, "code": event.code,
+        "windowsVirtualKeyCode": event.vk, "modifiers": modifiers, "text": text });
+    page.call("Input.dispatchKeyEvent", down).await?;
+    let up = json!({ "type": "keyUp", "key": event.key, "code": event.code,
+        "windowsVirtualKeyCode": event.vk, "modifiers": modifiers });
+    page.call("Input.dispatchKeyEvent", up).await?;
+    Ok(())
+}
+
+async fn type_text(page: &mut Page, text: &str, cancel: &CancellationToken) -> Result<()> {
+    for (index, ch) in text.chars().enumerate() {
+        if index > 0 {
+            input_pause(cancel, input_gap()).await?;
+        }
+        let value = ch.to_string();
+        if let Some(event) = match ch {
+            ' ' => key_event("space"),
+            ch if ch.is_ascii_graphic() => key_event(&value),
+            _ => None,
+        } {
+            dispatch_key(page, event, 0).await?;
         } else {
-            None
-        };
-        let down = json!({ "type": if text.is_some() { "keyDown" } else { "rawKeyDown" }, "key": event.key, "code": event.code,
-            "windowsVirtualKeyCode": event.vk, "modifiers": modifiers, "text": text });
-        page.call("Input.dispatchKeyEvent", down).await?;
-        let up = json!({ "type": "keyUp", "key": event.key, "code": event.code, "windowsVirtualKeyCode": event.vk, "modifiers": modifiers });
-        page.call("Input.dispatchKeyEvent", up).await?;
+            page.call("Input.insertText", json!({ "text": value }))
+                .await?;
+        }
     }
     Ok(())
 }
@@ -119,10 +149,66 @@ async fn mouse(
     button: &str,
     count: u32,
 ) -> Result<()> {
-    let params = json!({ "type": kind, "x": x, "y": y, "button": button, "clickCount": count, "buttons": if kind == "mouseMoved" && button == "none" { 0 } else { 1 } });
+    let buttons = match (kind, button) {
+        ("mouseReleased", _) | (_, "none") => 0,
+        (_, "right") => 2,
+        (_, "middle") => 4,
+        _ => 1,
+    };
+    let params = json!({ "type": kind, "x": x, "y": y, "button": button, "clickCount": count, "buttons": buttons });
     page.call("Input.dispatchMouseEvent", params)
         .await
         .map(|_| ())
+}
+
+async fn mouse_down(page: &mut Page, at: Position, button: &str, count: u32) -> Result<()> {
+    let result = mouse(page, "mousePressed", at, button, count).await;
+    if result.is_err() {
+        // The press may have reached Chrome before the call failed or was cancelled.
+        let _ = tokio::time::timeout(
+            Duration::from_millis(500),
+            mouse(page, "mouseReleased", at, button, count),
+        )
+        .await;
+    }
+    result
+}
+
+struct Pointer<'a> {
+    last: Option<Position>,
+    viewport: Rect,
+    cancel: &'a CancellationToken,
+}
+
+impl Pointer<'_> {
+    async fn move_to(&mut self, page: &mut Page, at: Position, button: &str) -> Result<()> {
+        mouse(page, "mouseMoved", at, button, 0).await?;
+        self.last = Some(at);
+        Ok(())
+    }
+
+    async fn glide_to(&mut self, page: &mut Page, end: Position, correction: f64) -> Result<()> {
+        let frame = self.viewport;
+        if frame.w < 1.0 || frame.h < 1.0 {
+            return self.move_to(page, end, "none").await;
+        }
+        let clip = |(x, y): Position| (x.clamp(0.0, frame.w - 1.0), y.clamp(0.0, frame.h - 1.0));
+        let start = clip(self.last.unwrap_or_else(|| frame.center()));
+        for sample in trajectory(start, end, correction) {
+            tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => return Err(Error::msg("Operation aborted.")),
+                () = tokio::time::sleep(Duration::from_millis(u64::from(sample.delay_ms))) => {}
+            }
+            let at = if sample.point == end {
+                end
+            } else {
+                clip(sample.point)
+            };
+            self.move_to(page, at, "none").await?;
+        }
+        Ok(())
+    }
 }
 
 fn element_index(base: &Observation, reference: &str) -> Result<usize> {
@@ -143,10 +229,86 @@ async fn center(page: &mut Page, index: usize) -> Result<(f64, f64)> {
         "(() => {{ const el = window.__piCuNodes && window.__piCuNodes[{index}]; if (!el || !el.isConnected) throw new Error('Browser element is stale. Observe the page again.'); el.scrollIntoView({{ block: 'center', inline: 'center' }}); const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"
     );
     let value = page.evaluate(&expression).await?;
-    Ok((
-        value[0].as_f64().unwrap_or(0.0),
-        value[1].as_f64().unwrap_or(0.0),
-    ))
+    serde_json::from_value(value)
+        .map_err(|_| Error::msg("Browser element has no usable coordinates."))
+}
+
+async fn matching_point(
+    page: &mut Page,
+    index: Option<usize>,
+    center: Position,
+    candidates: &[Position],
+) -> Result<Option<Position>> {
+    let expression = format!(
+        r#"(() => {{
+        const index = {index};
+        const at = ([x, y]) => {{
+            let hit = document.elementFromPoint(x, y);
+            while (hit?.shadowRoot) {{
+                const child = hit.shadowRoot.elementFromPoint(x, y);
+                if (!child || child === hit) break;
+                hit = child;
+            }}
+            return hit;
+        }};
+        const target = index === null ? at({center}) : window.__piCuNodes?.[index];
+        if (!target?.isConnected) return null;
+        const candidates = {candidates};
+        return candidates.find(point => {{
+            let hit = at(point);
+            if (index === null) return hit === target;
+            while (hit) {{
+                if (hit === target) return true;
+                hit = hit.assignedSlot || hit.parentElement || hit.getRootNode().host;
+            }}
+            return false;
+        }}) ?? null;
+    }})()"#,
+        index = json!(index),
+        center = json!(center),
+        candidates = json!(candidates)
+    );
+    serde_json::from_value(page.evaluate(&expression).await?)
+        .map_err(|_| Error::msg("Browser returned an invalid pointer location."))
+}
+
+async fn click_point(
+    page: &mut Page,
+    pointer: &mut Pointer<'_>,
+    index: Option<usize>,
+    center: Position,
+    jitter: Option<f64>,
+) -> Result<Option<Position>> {
+    let mut landing = center;
+    if let Some(jitter) = jitter {
+        if jitter > 0.0 {
+            let candidates = landing_candidates(center, jitter);
+            landing = matching_point(page, index, center, &candidates)
+                .await?
+                .unwrap_or(center);
+        }
+        let correction = ((landing.0 - center.0).hypot(landing.1 - center.1) * 0.5).min(1.2);
+        pointer.glide_to(page, landing, correction).await?;
+    } else if index.is_none() {
+        pointer.move_to(page, center, "none").await?;
+    }
+
+    if index.is_some() || landing != center {
+        let points = [landing, center];
+        let candidates = if landing == center {
+            &points[..1]
+        } else {
+            &points[..]
+        };
+        let Some(confirmed) = matching_point(page, index, center, candidates).await? else {
+            return Ok(None);
+        };
+        if jitter.is_none() || confirmed != landing {
+            pointer.move_to(page, confirmed, "none").await?;
+        }
+        landing = confirmed;
+    }
+    Ok(Some(landing))
 }
 
 fn point(base: &Observation, x: f64, y: f64) -> Result<(f64, f64)> {
@@ -171,17 +333,21 @@ fn point(base: &Observation, x: f64, y: f64) -> Result<(f64, f64)> {
     ))
 }
 
-async fn one(page: &mut Page, base: &Observation, action: &UiAction) -> Result<()> {
+async fn one(
+    page: &mut Page,
+    pointer: &mut Pointer<'_>,
+    base: &Observation,
+    action: &UiAction,
+) -> Result<()> {
+    if pointer.cancel.is_cancelled() {
+        return Err(Error::msg("Operation aborted."));
+    }
     let reference = action.reference.as_deref().filter(|r| !r.trim().is_empty());
     let index = reference.map(|r| element_index(base, r)).transpose()?;
     let button = action.button.as_deref().unwrap_or("left");
     let count = action.click_count.unwrap_or(1.0).round().clamp(1.0, 3.0) as u32;
     match (action.action.as_str(), index) {
         ("press", Some(i)) => page
-            .evaluate(&format!("window.__piCu.press({i})"))
-            .await
-            .map(|_| ()),
-        ("click", Some(i)) if button == "left" && count == 1 => page
             .evaluate(&format!("window.__piCu.press({i})"))
             .await
             .map(|_| ()),
@@ -196,16 +362,53 @@ async fn one(page: &mut Page, base: &Observation, action: &UiAction) -> Result<(
                     )));
                 }
             };
-            mouse(page, "mouseMoved", at, "none", 0).await?;
-            mouse(page, "mousePressed", at, button, count).await?;
+            let jitter = action.click_motion().map_err(Error::msg)?;
+            let landing = click_point(page, pointer, index, at, jitter).await?;
+            if pointer.cancel.is_cancelled() {
+                return Err(Error::msg("Operation aborted."));
+            }
+            let Some(at) = landing else {
+                if let Some(i) = index.filter(|_| button == "left" && count == 1) {
+                    page.evaluate(&format!("window.__piCu.press({i})")).await?;
+                    return Ok(());
+                }
+                return Err(Error::msg(
+                    "The target moved or is covered. Observe the page again.",
+                ));
+            };
+            mouse_down(page, at, button, count).await?;
             mouse(page, "mouseReleased", at, button, count).await
         }
         ("setText", Some(i)) => {
-            let text =
-                serde_json::to_string(&action.text.clone().unwrap_or_default()).unwrap_or_default();
-            page.evaluate(&format!("window.__piCu.setText({i}, {text})"))
-                .await
-                .map(|_| ())
+            // Restored observations can refer to nodes installed by an older helper.
+            let script = format!(
+                r#"(() => {{
+                    const el = window.__piCuNodes?.[{i}];
+                    if (!el?.isConnected) throw new Error("Browser element is stale. Observe the page again.");
+                    if (!el.isContentEditable && (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.disabled || el.readOnly)) return false;
+                    el.scrollIntoView({{ block: "center", inline: "center" }});
+                    el.focus();
+                    if (el.getRootNode().activeElement !== el) return false;
+                    if (el.isContentEditable) {{
+                        const selection = el.ownerDocument.getSelection();
+                        if (!selection) return false;
+                        selection.selectAllChildren(el);
+                    }} else {{
+                        el.select();
+                    }}
+                    return true;
+                }})()"#
+            );
+            let selected = page.evaluate(&script).await?;
+            if selected != json!(true) {
+                return Err(Error::msg("Could not focus the editable browser element."));
+            }
+            let text = action.text.as_deref().unwrap_or_default();
+            if text.is_empty() {
+                keys(page, &["backspace".into()], pointer.cancel).await
+            } else {
+                type_text(page, text, pointer.cancel).await
+            }
         }
         ("setText", None) => Err(Error::msg("setText requires an editable ref.")),
         ("typeText" | "keypress", focus) => {
@@ -213,14 +416,19 @@ async fn one(page: &mut Page, base: &Observation, action: &UiAction) -> Result<(
                 page.evaluate(&format!("window.__piCu.focus({i})")).await?;
             }
             if action.action == "keypress" {
-                return keys(page, action.keys.as_deref().unwrap_or_default()).await;
+                return keys(
+                    page,
+                    action.keys.as_deref().unwrap_or_default(),
+                    pointer.cancel,
+                )
+                .await;
             }
-            page.call(
-                "Input.insertText",
-                json!({ "text": action.text.clone().unwrap_or_default() }),
+            type_text(
+                page,
+                action.text.as_deref().unwrap_or_default(),
+                pointer.cancel,
             )
             .await
-            .map(|_| ())
         }
         ("scroll", _) => {
             let at = match index {
@@ -242,22 +450,30 @@ async fn one(page: &mut Page, base: &Observation, action: &UiAction) -> Result<(
                 .iter()
                 .map(|p| point(base, p.x, p.y))
                 .collect::<Result<_>>()?;
-            mouse(page, "mousePressed", points[0], "left", 1).await?;
+            pointer.glide_to(page, points[0], 0.0).await?;
+            mouse_down(page, points[0], "left", 1).await?;
             let mut moved = Ok(());
             for at in &points[1..] {
-                moved = mouse(page, "mouseMoved", *at, "left", 0).await;
+                moved = pointer.move_to(page, *at, "left").await;
                 if moved.is_err() {
                     break;
                 }
             }
-            let released = mouse(page, "mouseReleased", points[points.len() - 1], "left", 1).await;
+            let released = mouse(
+                page,
+                "mouseReleased",
+                pointer.last.unwrap_or(points[0]),
+                "left",
+                1,
+            )
+            .await;
             moved.and(released)
         }
         ("moveMouse", _) => {
             let (Some(x), Some(y)) = (action.x, action.y) else {
                 return Err(Error::msg("moveMouse requires x and y."));
             };
-            mouse(page, "mouseMoved", point(base, x, y)?, "none", 0).await
+            pointer.glide_to(page, point(base, x, y)?, 0.0).await
         }
         (other, _) => Err(Error::msg(format!(
             "Browser transactions do not support '{other}'."
@@ -267,6 +483,7 @@ async fn one(page: &mut Page, base: &Observation, action: &UiAction) -> Result<(
 
 /// Runs actions in order through CDP input; stops at the first failure.
 pub async fn act(
+    rt: &Runtime,
     base: &Observation,
     actions: &[UiAction],
     cancel: &CancellationToken,
@@ -274,17 +491,34 @@ pub async fn act(
     if actions.is_empty() || actions.len() > 20 {
         return Err(Error::msg("act_ui.actions must contain 1 to 20 actions."));
     }
-    for reference in actions
-        .iter()
-        .filter_map(|a| a.reference.as_deref())
-        .filter(|r| !r.trim().is_empty())
-    {
-        element_index(base, reference)?;
+    for action in actions {
+        if let Some(reference) = action.reference.as_deref().filter(|r| !r.trim().is_empty()) {
+            element_index(base, reference)?;
+        }
+        if action.action == "click" {
+            action.click_motion().map_err(Error::msg)?;
+        }
     }
     let mut page = open(&base.target, cancel).await?;
+    let key = base.target.cdp_port.zip(base.target.page_id.clone());
+    let mut pointer = Pointer {
+        last: key
+            .as_ref()
+            .and_then(|key| rt.page_pointers().get(key).copied()),
+        viewport: base.target.frame_points,
+        cancel,
+    };
     let mut outcomes = Vec::new();
     for (index, action) in actions.iter().enumerate() {
-        match one(&mut page, base, action).await {
+        let result = match rt.wait_for_input(cancel).await {
+            Ok(()) => {
+                let result = one(&mut page, &mut pointer, base, action).await;
+                rt.finish_input();
+                result
+            }
+            Err(err) => Err(err),
+        };
+        match result {
             Ok(()) => {
                 outcomes.push(json!({ "index": index, "op": action.action, "outcome": "worked" }))
             }
@@ -293,6 +527,9 @@ pub async fn act(
                 break;
             }
         }
+    }
+    if let (Some(key), Some(position)) = (key, pointer.last) {
+        rt.page_pointers().insert(key, position);
     }
     Ok(outcomes)
 }

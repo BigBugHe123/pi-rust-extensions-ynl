@@ -303,10 +303,10 @@ impl View {
             }
             Act::EndWait => app.skip_wait(id).map(|()| "Ended the wait.".into()),
             Act::Background => app
-                .set_background(id, true)
+                .set_background(&ui.host, id, true)
                 .map(|()| "The run keeps going after pi quits.".into()),
             Act::Foreground => app
-                .set_background(id, false)
+                .set_background(&ui.host, id, false)
                 .map(|()| "The run stops when this pi quits; resume continues it.".into()),
             Act::Stop => app.stop(id).map(|()| "Stopping the run.".into()),
             Act::Resume => app

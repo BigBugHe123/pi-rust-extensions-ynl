@@ -4,7 +4,7 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-use crate::cdp::Cdp;
+use crate::cdp::{Cdp, TabCursor};
 use crate::state::DEFAULT_TIMEOUT;
 
 pub struct Page {
@@ -26,6 +26,10 @@ impl Page {
         self.cdp
             .call(method, params, Some(&self.session), DEFAULT_TIMEOUT)
             .await
+    }
+
+    pub fn cursor(&self) -> TabCursor {
+        self.cdp.cursor(&self.target_id)
     }
 
     pub async fn call_with(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {

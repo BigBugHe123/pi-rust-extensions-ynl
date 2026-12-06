@@ -3,6 +3,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use pi_ext_sdk::ExtensionRunner;
+
 use crate::identity::{self, Owner};
 use crate::launch;
 use crate::process;
@@ -31,7 +33,7 @@ pub struct Registry {
     widget: Mutex<WidgetMode>,
     /// The binary of this extension, whose `--launch` starts tasks outside pi's process tree;
     /// `None` starts them in this process.
-    launcher: Option<PathBuf>,
+    launcher: Option<ExtensionRunner>,
 }
 
 /// Whether `session_shutdown` with `reason` keeps the running tasks with `surviveReload`: on
@@ -62,7 +64,7 @@ impl Registry {
     /// A registry whose tasks start through `launcher --launch`.
     pub fn with_launcher(launcher: PathBuf) -> Registry {
         Registry {
-            launcher: Some(launcher),
+            launcher: Some(ExtensionRunner::executable(launcher, crate::NAME)),
             ..Registry::default()
         }
     }
@@ -113,7 +115,17 @@ impl Registry {
             .collect()
     }
 
+    #[cfg(test)]
     pub async fn start(&self, options: StartOptions, cwd: &str) -> Result<Task, String> {
+        self.start_with_runner(options, cwd, None).await
+    }
+
+    pub async fn start_with_runner(
+        &self,
+        options: StartOptions,
+        cwd: &str,
+        runner: Option<&ExtensionRunner>,
+    ) -> Result<Task, String> {
         let base = self.lock().dir.clone().ok_or("no session directory yet")?;
         let id = task::new_id();
         let dir = base.join(&id);
@@ -148,7 +160,7 @@ impl Registry {
         };
         let detach = task.survive_reload;
         match self
-            .spawn(&task.command, Path::new(cwd), &task.dir, detach)
+            .spawn(&task.command, Path::new(cwd), &task.dir, detach, runner)
             .await
         {
             Ok((pid, process_start)) => {
@@ -176,8 +188,9 @@ impl Registry {
         cwd: &Path,
         dir: &Path,
         detach: bool,
+        runner: Option<&ExtensionRunner>,
     ) -> Result<(u32, Option<String>), String> {
-        if let Some(launcher) = self.launcher.as_ref().filter(|_| detach) {
+        if let Some(launcher) = runner.or(self.launcher.as_ref()).filter(|_| detach) {
             match launch::start(launcher, dir, cwd, command).await {
                 Ok(launched) => {
                     let pid = launched.pid;

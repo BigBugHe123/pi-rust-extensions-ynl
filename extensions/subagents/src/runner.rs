@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use pi_ext_sdk::ExtensionRunner;
 use tokio::task::JoinSet;
 
 use crate::call::{self, Report, RunReport};
@@ -29,11 +30,20 @@ const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 /// `--detach <dir>`: starts the runner and exits, so the runner's parent is not pi and a tree
 /// kill of pi does not reach it.
 pub fn detach(dir: Option<&str>) -> ExitCode {
+    let launcher =
+        std::env::current_exe().map(|program| ExtensionRunner::executable(program, crate::NAME));
+    detach_with(dir, launcher)
+}
+
+pub(crate) fn detach_with(
+    dir: Option<&str>,
+    launcher: std::io::Result<ExtensionRunner>,
+) -> ExitCode {
     let Some(dir) = dir.map(PathBuf::from) else {
         pi_ext_sdk::error!("usage: pi-rust-ext {} {DETACH_FLAG} <dir>", crate::NAME);
         return ExitCode::from(2);
     };
-    match spawn_runner(&dir) {
+    match launcher.and_then(|launcher| spawn_runner(&dir, &launcher)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             pi_ext_sdk::error!("cannot start the subagents runner: {err}");
@@ -44,16 +54,15 @@ pub fn detach(dir: Option<&str>) -> ExitCode {
 
 /// Starts `--runner <dir>` with its stderr in `runner.log`: on Unix in a process group of its
 /// own, on Windows without a console and out of pi's job when the job allows it.
-fn spawn_runner(dir: &Path) -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+fn spawn_runner(dir: &Path, launcher: &ExtensionRunner) -> std::io::Result<()> {
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(dir.join(call::LOG_FILE))?;
     let command = |log: std::fs::File| {
-        let mut command = std::process::Command::new(&exe);
+        let mut command = launcher.command();
         command
-            .args([crate::NAME, RUNNER_FLAG])
+            .arg(RUNNER_FLAG)
             .arg(dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::path::Path;
 use std::time::Duration;
 
 use common::{TestHost, ctx, dirs, scripted_events};
@@ -19,6 +20,22 @@ fn scope_events(host: &TestHost) -> Vec<Value> {
         .filter(|e| e["channel"] == "todo:scope")
         .map(|e| e["data"].clone())
         .collect()
+}
+
+async fn fake_pi_pid(dir: &Path) -> String {
+    let path = dir.join("pid");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(text) = tokio::fs::read_to_string(&path).await
+                && let Ok(pid) = text.trim().parse::<u32>()
+            {
+                return pid.to_string();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("fake pi wrote its PID")
 }
 
 #[tokio::test]
@@ -374,10 +391,7 @@ async fn cancel_kills_the_child() {
     host.request(1, "tool.execute", execute(params, &d.cwd))
         .await;
     host.until_method("tool.update").await;
-    let pid = std::fs::read_to_string(d.fake.join("pid"))
-        .unwrap()
-        .trim()
-        .to_owned();
+    let pid = fake_pi_pid(&d.fake).await;
     host.notify("$/cancelRequest", json!({ "id": 1 })).await;
     let response = host.until_response(1).await;
     let text = response["result"]["content"][0]["text"]
@@ -412,15 +426,7 @@ async fn shutdown_kills_an_in_process_child_that_ignores_sigterm() {
     host.request(1, "tool.execute", execute(params, &d.cwd))
         .await;
     host.until_response(1).await;
-    let pid_file = d.fake.join("pid");
-    while !pid_file.exists() {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let pid = std::fs::read_to_string(&pid_file)
-        .unwrap()
-        .trim()
-        .to_owned();
+    let pid = fake_pi_pid(&d.fake).await;
     host.finish().await;
     let alive = std::process::Command::new("kill")
         .args(["-0", &pid])

@@ -454,15 +454,26 @@ pub fn extension(config: Config, home: Option<String>) -> Extension {
 }
 
 pub fn main() -> ExitCode {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
+    let home = home_dir();
     let agent_dir = std::env::var_os("PI_CODING_AGENT_DIR")
         .map(PathBuf::from)
         .or_else(|| home.as_ref().map(|home| home.join(".pi/agent")))
         .unwrap_or_default();
+    configured_extension(&agent_dir, home).run()
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
+fn configured_extension(agent_dir: &std::path::Path, home: Option<PathBuf>) -> Extension {
     let reduced =
         std::env::var("PI_REDUCED_MOTION").is_ok_and(|value| !value.is_empty() && value != "0");
-    let config = Config::load(&agent_dir, reduced);
-    extension(config, home.map(|home| home.display().to_string())).run()
+    let config = Config::load(agent_dir, reduced);
+    extension(config, home.map(|home| home.display().to_string()))
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|agent_dir, _| configured_extension(agent_dir, home_dir()));

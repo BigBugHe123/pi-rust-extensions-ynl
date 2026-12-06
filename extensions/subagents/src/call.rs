@@ -228,24 +228,12 @@ pub struct Claim {
 }
 
 impl Claim {
-    pub fn mine() -> Claim {
+    pub fn mine(pi_pid: Option<u32>) -> Claim {
         Claim {
             pid: std::process::id(),
-            pi_pid: pi_pid(),
+            pi_pid: pi_pid.unwrap_or_else(std::process::id),
             sent_ms: None,
         }
-    }
-}
-
-/// The pi process of this extension; it stays the same across `/reload`.
-fn pi_pid() -> u32 {
-    #[cfg(unix)]
-    {
-        std::os::unix::process::parent_id()
-    }
-    #[cfg(not(unix))]
-    {
-        std::process::id()
     }
 }
 

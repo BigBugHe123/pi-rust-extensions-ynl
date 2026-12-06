@@ -82,7 +82,8 @@ fn planner_maps_actions_to_steps() {
                 x: 5.0,
                 y: 5.0,
                 button: "left".into(),
-                count: 1
+                count: 1,
+                correction: Some(1.2),
             }
         ]
     );
@@ -107,10 +108,19 @@ fn planner_maps_actions_to_steps() {
                 x: 300.0,
                 y: 250.0,
                 button: "left".into(),
-                count: 3
+                count: 3,
+                correction: Some(1.2),
             }
         ]
     );
+    let direct = [action(json!({
+        "action": "click", "x": 400, "y": 300, "moveMouse": false, "jitterPx": 20
+    }))];
+    let direct = planner(false, true).plan(&direct).unwrap();
+    let mut cursor = Some((0.0, 0.0));
+    assert!(!direct[1].has_approach());
+    assert!(direct[1].approach(&mut cursor).is_empty());
+    assert_eq!(cursor, Some((300.0, 250.0)));
     assert!(
         planner(true, true)
             .plan(&click)

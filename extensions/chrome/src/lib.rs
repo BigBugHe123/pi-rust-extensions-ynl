@@ -8,6 +8,7 @@ mod input;
 mod keys;
 mod manage;
 mod page;
+mod pointer;
 mod raw;
 mod screenshot;
 mod session;
@@ -99,7 +100,7 @@ pub fn extension() -> Extension {
         (chrome.clone(), chrome.clone(), chrome.clone(), chrome);
     ext.command(
         "chrome",
-        "Authorize and manage Chrome control",
+        "Disable or manage Chrome control",
         move |args, ctx: CommandCtx| command::run(on_command.clone(), args, ctx.host().clone()),
     )
     .completions("chrome", |prefix, _host| command::complete(prefix))
@@ -131,3 +132,6 @@ pub fn extension() -> Extension {
 pub fn main() -> ExitCode {
     extension().run()
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|_, _| extension());

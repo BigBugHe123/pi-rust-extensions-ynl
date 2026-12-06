@@ -229,3 +229,6 @@ pub fn extension(state: Arc<State>) -> Extension {
         }
     })
 }
+
+#[cfg(feature = "abi")]
+pi_ext_abi::export_extension!(|agent_dir, _| extension(Arc::new(State::new(agent_dir))));

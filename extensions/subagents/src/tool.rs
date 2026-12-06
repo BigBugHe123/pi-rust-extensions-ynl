@@ -221,8 +221,12 @@ async fn run(app: App, params: Params, ctx: ToolCtx) -> Result<ToolResult> {
     let background = params.background.unwrap_or(config.async_by_default);
     let runs_root = store::runs_root(&host.agent_dir());
     store::prune(&runs_root, store::RETENTION);
+    let runner = host.extension_runner();
     let launch = Launch {
-        program: pi_binary(config.pi_bin.as_deref()),
+        program: pi_binary(
+            config.pi_bin.as_deref(),
+            runner.as_ref().map(|runner| runner.program()),
+        ),
         parent: Inherit {
             model: ctx.snapshot().model_ref(),
             thinking: ctx.snapshot().thinking_level.clone(),

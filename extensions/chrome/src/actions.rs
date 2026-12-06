@@ -3,11 +3,13 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use pi_ext_sdk::{ToolCtx, ToolResult};
+use pi_pointer_motion::input_gap;
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::input::{self, Modifiers, Point};
 use crate::page::Page;
+use crate::pointer::{Cursor, DEFAULT_JITTER_PX, MAX_JITTER_PX};
 use crate::snapshot::SnapshotArgs;
 use crate::state::{Chrome, TargetSel};
 use crate::tools::take_snapshot;
@@ -23,6 +25,8 @@ pub struct ActionArgs {
     press_enter: Option<bool>,
     submit: Option<bool>,
     dom_fallback: Option<bool>,
+    move_mouse: Option<bool>,
+    jitter_px: Option<f64>,
     key: Option<String>,
     #[serde(default)]
     modifiers: Modifiers,
@@ -66,23 +70,13 @@ async fn act(
     args: &ActionArgs,
     ctx: &ToolCtx,
 ) -> Result<String> {
-    let mut text = match action {
-        Action::Click => click(page, args).await?,
-        Action::Type => type_text(page, args, args.replace.unwrap_or(false)).await?,
-        Action::Fill => type_text(page, args, true).await?,
-        Action::Key => {
-            let key = args.key.as_deref().unwrap_or_default();
-            input::press(page, key, args.modifiers).await?;
-            format!("Pressed {key}.")
-        }
-        Action::Hover => {
-            let (x, y) = input::locate(page, &args.point).await?;
-            input::mouse(page, "mouseMoved", x, y, json!({})).await?;
-            format!("Hovered {}.", args.point.label())
-        }
-        Action::Scroll => scroll(page, args).await?,
-        Action::Upload => upload(page, args, ctx).await?,
-    };
+    let cursor = page.cursor();
+    let mut cursor = cursor.lock().await;
+    tokio::time::sleep(cursor.cadence.remaining()).await;
+    let result = perform(page, action, args, ctx, &mut cursor).await;
+    cursor.cadence.finish();
+    drop(cursor);
+    let mut text = result?;
     if args.include_snapshot == Some(true) {
         tokio::time::sleep(Duration::from_millis(300)).await;
         let snapshot = SnapshotArgs {
@@ -96,12 +90,50 @@ async fn act(
     Ok(text)
 }
 
-async fn click(page: &Page, args: &ActionArgs) -> Result<String> {
+async fn perform(
+    page: &Page,
+    action: Action,
+    args: &ActionArgs,
+    ctx: &ToolCtx,
+    cursor: &mut Cursor,
+) -> Result<String> {
+    match action {
+        Action::Click => click(page, args, cursor).await,
+        Action::Type => type_text(page, args, args.replace.unwrap_or(false), cursor).await,
+        Action::Fill => type_text(page, args, true, cursor).await,
+        Action::Key => {
+            let key = args.key.as_deref().unwrap_or_default();
+            input::press(page, key, args.modifiers).await?;
+            Ok(format!("Pressed {key}."))
+        }
+        Action::Hover => {
+            let target = input::locate(page, &args.point).await?;
+            cursor.glide_to(page, target, None, 0.0).await?;
+            Ok(format!("Hovered {}.", args.point.label()))
+        }
+        Action::Scroll => scroll(page, args).await,
+        Action::Upload => upload(page, args, ctx).await,
+    }
+}
+
+async fn click(page: &Page, args: &ActionArgs, cursor: &mut Cursor) -> Result<String> {
     let css = args.point.css()?;
-    let trusted = match input::locate(page, &args.point).await {
-        Ok((x, y)) => input::click_at(page, x, y).await,
-        Err(err) => Err(err),
-    };
+    let jitter_px = args.jitter_px.unwrap_or(DEFAULT_JITTER_PX);
+    if !(0.0..=MAX_JITTER_PX).contains(&jitter_px) {
+        bail!("jitterPx must be between 0 and {MAX_JITTER_PX}.");
+    }
+    let trusted = async {
+        let target = input::locate(page, &args.point).await?;
+        if args.move_mouse.unwrap_or(true) {
+            let (x, y) = cursor
+                .glide_to(page, target, css.as_deref(), jitter_px)
+                .await?;
+            input::click_at(page, x, y).await
+        } else {
+            cursor.click_at(page, target).await
+        }
+    }
+    .await;
     match (trusted, css) {
         (Ok(()), _) => Ok(format!("Clicked {}.", args.point.label())),
         (Err(_), Some(css)) if args.dom_fallback.unwrap_or(true) => {
@@ -112,33 +144,59 @@ async fn click(page: &Page, args: &ActionArgs) -> Result<String> {
     }
 }
 
-async fn type_text(page: &Page, args: &ActionArgs, replace: bool) -> Result<String> {
+async fn type_text(
+    page: &Page,
+    args: &ActionArgs,
+    replace: bool,
+    cursor: &mut Cursor,
+) -> Result<String> {
     let text = args.text.as_deref().unwrap_or_default();
     let css = args.point.css()?;
+    let mut clicked = false;
     if let Some(css) = &css {
-        if let Ok((x, y)) = input::locate(page, &args.point).await {
-            let _ = input::click_at(page, x, y).await;
+        if let Ok(target) = input::locate(page, &args.point).await
+            && cursor.glide_to(page, target, None, 0.0).await.is_ok()
+        {
+            clicked = input::click_at(page, target.0, target.1).await.is_ok();
         }
         input::focus(page, css, replace).await?;
     } else if replace {
         input::focus(page, ":focus", true).await?;
     }
     let before = input::focused_value(page).await;
-    if args.per_character == Some(true) {
-        for ch in text.chars() {
-            let key = if ch == '\n' {
-                "Enter".to_owned()
-            } else {
-                ch.to_string()
-            };
-            input::press(page, &key, Modifiers::default()).await?;
+    if clicked
+        && (!text.is_empty()
+            || replace
+            || args.press_enter == Some(true)
+            || args.submit == Some(true))
+    {
+        tokio::time::sleep(input_gap()).await;
+    }
+    if text.is_empty() {
+        if replace {
+            input::press(page, "Backspace", Modifiers::default()).await?;
         }
-    } else if !text.is_empty() {
+    } else if args.per_character.unwrap_or(true) {
+        for (index, ch) in text.chars().enumerate() {
+            if index > 0 {
+                tokio::time::sleep(input_gap()).await;
+            }
+            let text = ch.to_string();
+            if ch == '\n' && args.per_character == Some(true) {
+                input::press(page, "Enter", Modifiers::default()).await?;
+            } else if ch.is_ascii_graphic() || ch == ' ' {
+                input::press(page, &text, Modifiers::default()).await?;
+            } else {
+                input::insert_text(page, &text).await?;
+            }
+        }
+    } else {
         input::insert_text(page, text).await?;
-    } else if replace {
-        input::press(page, "Backspace", Modifiers::default()).await?;
     }
     if args.press_enter == Some(true) || args.submit == Some(true) {
+        if !text.is_empty() || replace {
+            tokio::time::sleep(input_gap()).await;
+        }
         input::press(page, "Enter", Modifiers::default()).await?;
     }
     let after = input::focused_value(page).await;
@@ -239,7 +297,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(args.point.uid.as_deref(), Some("e1"));
-        assert!(args.modifiers.shift_key && args.per_character == Some(true));
+        assert!(args.modifiers.shift_key && args.per_character.unwrap_or(true));
         assert_eq!(args.sel.url_includes.as_deref(), Some("example"));
         assert_eq!(args.sel.background, Some(false));
     }

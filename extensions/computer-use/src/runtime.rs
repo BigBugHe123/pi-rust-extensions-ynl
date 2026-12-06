@@ -1,19 +1,33 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use pi_ext_sdk::{Host, Snapshot};
+use pi_ext_sdk::{CancellationToken, Error, Host, Result, Snapshot};
+use pi_pointer_motion::{InputCadence, Position};
 use serde_json::Value;
 
 use crate::browser::Managed;
 use crate::config::{self, Config, Loaded};
 use crate::state::Store;
 
+pub async fn input_pause(cancel: &CancellationToken, duration: std::time::Duration) -> Result<()> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(Error::msg("Operation aborted.")),
+        () = tokio::time::sleep(duration) => Ok(()),
+    }
+}
+
+type PagePointers = BTreeMap<(u16, String), Position>;
+
 #[derive(Default)]
 pub struct Runtime {
     store: Mutex<Store>,
     loaded: Mutex<Loaded>,
     browser: Mutex<Option<Managed>>,
+    page_pointers: Mutex<PagePointers>,
+    input_cadence: Mutex<InputCadence>,
     pub live: tokio::sync::Mutex<()>,
     trust_noted: AtomicBool,
     input_allowed: AtomicBool,
@@ -26,12 +40,25 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Runtime {
+    pub async fn wait_for_input(&self, cancel: &CancellationToken) -> Result<()> {
+        let remaining = lock(&self.input_cadence).remaining();
+        input_pause(cancel, remaining).await
+    }
+
+    pub fn finish_input(&self) {
+        lock(&self.input_cadence).finish();
+    }
+
     pub fn store(&self) -> MutexGuard<'_, Store> {
         lock(&self.store)
     }
 
     pub fn browser(&self) -> MutexGuard<'_, Option<Managed>> {
         lock(&self.browser)
+    }
+
+    pub fn page_pointers(&self) -> MutexGuard<'_, PagePointers> {
+        lock(&self.page_pointers)
     }
 
     /// True after the user allowed desktop input in this session.

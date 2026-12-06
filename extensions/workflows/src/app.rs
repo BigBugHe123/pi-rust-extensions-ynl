@@ -7,6 +7,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pi_ext_sdk::ExtensionRunner;
 use pi_ext_sdk::prelude::*;
 
 use crate::control::{self, Command, Decision};
@@ -165,6 +166,7 @@ impl App {
         let dir = self.runs_root(host).join(&id);
         create_run_dir(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         let snapshot = host.snapshot();
+        let owner = host.process_id().unwrap_or_else(std::process::id);
         let state = RunState {
             id: id.clone(),
             steps: vec![Default::default(); workflow.steps.len()],
@@ -177,23 +179,23 @@ impl App {
             parent_model: snapshot.as_ref().and_then(|s| s.model_ref()),
             parent_thinking: snapshot.as_ref().and_then(|s| s.thinking_level.clone()),
             background,
-            owner: control::pi_pid(),
+            owner,
             heartbeat_ms: now_ms(),
-            pi: pi_binary().display().to_string(),
+            pi: child_pi(host).display().to_string(),
             catalog,
             available,
             ..RunState::default()
         };
         self.runs.insert(state, dir.clone());
         self.runs.persist(&id);
-        control::touch(&store::root(&host.agent_dir()), control::pi_pid());
-        self.spawn(&id, &dir)?;
+        control::touch(&store::root(&host.agent_dir()), owner);
+        self.spawn(host, &id, &dir)?;
         Ok(id)
     }
 
     /// Starts the runner; when it cannot start, the run fails at once instead of looking active.
-    fn spawn(&self, id: &str, dir: &Path) -> std::result::Result<(), String> {
-        let Err(err) = spawn_runner(dir) else {
+    fn spawn(&self, host: &Host, id: &str, dir: &Path) -> std::result::Result<(), String> {
+        let Err(err) = spawn_runner(host, dir) else {
             return Ok(());
         };
         let error = format!("cannot start the runner: {err}");
@@ -257,6 +259,7 @@ impl App {
             Mode::Dynamic => planner::available(host, &catalog).await,
             Mode::Fixed => Value::Null,
         };
+        let owner = host.process_id().unwrap_or_else(std::process::id);
         self.runs.update(id, |run| {
             if run.status.active() {
                 run.interrupt();
@@ -264,9 +267,9 @@ impl App {
             run.status = RunStatus::Running;
             run.error = None;
             run.ended_ms = None;
-            run.owner = control::pi_pid();
+            run.owner = owner;
             run.heartbeat_ms = now_ms();
-            run.pi = pi_binary().display().to_string();
+            run.pi = child_pi(host).display().to_string();
             run.catalog = catalog;
             run.available = available;
             for step in &mut run.steps {
@@ -279,8 +282,8 @@ impl App {
             }
         });
         self.runs.persist(id);
-        control::touch(&store::root(&host.agent_dir()), control::pi_pid());
-        self.spawn(id, &dir)
+        control::touch(&store::root(&host.agent_dir()), owner);
+        self.spawn(host, id, &dir)
     }
 
     fn send(&self, id: &str, command: &Command) -> std::result::Result<(), String> {
@@ -336,18 +339,18 @@ impl App {
     }
 
     /// A background run keeps going after its pi quits; a foreground run follows this pi.
-    pub fn set_background(&self, id: &str, background: bool) -> std::result::Result<(), String> {
+    pub fn set_background(
+        &self,
+        host: &Host,
+        id: &str,
+        background: bool,
+    ) -> std::result::Result<(), String> {
         self.active(id)?;
-        self.send(
-            id,
-            &Command::Mode {
-                background,
-                owner: control::pi_pid(),
-            },
-        )?;
+        let owner = host.process_id().unwrap_or_else(std::process::id);
+        self.send(id, &Command::Mode { background, owner })?;
         self.runs.update(id, |run| {
             run.background = background;
-            run.owner = control::pi_pid();
+            run.owner = owner;
         });
         Ok(())
     }
@@ -368,7 +371,7 @@ impl App {
         if reason.as_deref().is_some_and(|r| r != "quit") {
             return;
         }
-        let me = control::pi_pid();
+        let me = host.process_id().unwrap_or_else(std::process::id);
         for run in self.runs.all() {
             if run.status.active() && !run.background && run.owner == me {
                 let _ = self.send(&run.id, &Command::Interrupt);
@@ -380,7 +383,7 @@ impl App {
     /// Keeps this pi's liveness file fresh and handles the runs on disk once a second.
     pub async fn watch_runs(&self, host: Host) {
         let root = store::root(&host.agent_dir());
-        let me = control::pi_pid();
+        let me = host.process_id().unwrap_or_else(std::process::id);
         let mut touched = tokio::time::Instant::now() - control::TOUCH_EVERY;
         loop {
             if touched.elapsed() >= control::TOUCH_EVERY {
@@ -558,18 +561,25 @@ fn create_run_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::write(dir.join(MEMORY_FILE), "")
 }
 
-/// Starts `pi-rust-ext workflows --runner <dir>` in its own process group, without pipes to pi,
-/// so it outlives this extension and pi.
-fn spawn_runner(dir: &Path) -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+fn child_pi(host: &Host) -> PathBuf {
+    let runner = host.extension_runner();
+    pi_binary(runner.as_ref().map(ExtensionRunner::program))
+}
+
+/// Starts the workflow runner in its own process group, without pipes to pi.
+fn spawn_runner(host: &Host, dir: &Path) -> std::io::Result<()> {
+    let launcher = match host.extension_runner() {
+        Some(launcher) => launcher,
+        None => ExtensionRunner::executable(std::env::current_exe()?, "workflows"),
+    };
     // Appends, so a second runner that finds the run taken keeps the log of the first.
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(dir.join(LOG_FILE))?;
-    let mut command = tokio::process::Command::new(exe);
+    let mut command = tokio::process::Command::from(launcher.command());
     command
-        .args(["workflows", runner::FLAG])
+        .arg(runner::FLAG)
         .arg(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
