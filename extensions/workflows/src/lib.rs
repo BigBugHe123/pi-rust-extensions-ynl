@@ -83,9 +83,13 @@ pub fn extension() -> Extension {
 }
 
 pub fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
-    if args.get(2).map(String::as_str) == Some(runner::FLAG) {
-        return runner::main(args.get(3).map(String::as_str));
+    let mut args = std::env::args().skip(1);
+    let mut first = args.next();
+    if first.as_deref() == Some("workflows") {
+        first = args.next();
+    }
+    if first.as_deref() == Some(runner::FLAG) {
+        return runner::main(args.next().as_deref());
     }
     extension().run()
 }
