@@ -1,8 +1,8 @@
 # 插件编译约定
 
-- 默认将插件编译为带 C ABI 导出的动态库（`cdylib`）。除 `workflows` 外，只有用户明确要求可执行文件时，才编译为可执行文件。
-- `workflows` 默认编译为独立可执行文件 `pi-ext-workflows`（Windows 上为 `pi-ext-workflows.exe`）。用户明确指定其他产物类型时，按其要求构建。
-- 默认独立构建，每个插件各自产出一个动态库或可执行文件。只有用户明确要求编译成合集时，才将指定插件合并为一个产物。合集的产物类型仍遵循上一条。
+- `subscription-router` 和 `workflows` 默认编译为独立可执行文件，分别命名为 `pi-ext-subscription-router` 和 `pi-ext-workflows`。Windows 上的文件名加 `.exe`。
+- 其他插件默认编译为带 C ABI 导出的动态库（`cdylib`）。用户明确指定产物类型时，按其要求构建。
+- 默认独立构建，每个插件各自产出一个动态库或可执行文件。只有用户明确要求编译成合集时，才将指定插件合并为一个产物。合集的产物类型遵循上述约定。
 
 ## 临时生成项目文件与清理（所有构建方式）
 
@@ -16,11 +16,11 @@
 
 | 目标平台 | 动态库 | 独立可执行文件 |
 | --- | --- | --- |
-| macOS | `libpi_ext_ask_user_question.dylib` | `pi-ext-ask-user-question` |
-| Linux | `libpi_ext_ask_user_question.so` | `pi-ext-ask-user-question` |
+| macOS | `pi_ext_ask_user_question.dylib` | `pi-ext-ask-user-question` |
+| Linux | `pi_ext_ask_user_question.so` | `pi-ext-ask-user-question` |
 | Windows | `pi_ext_ask_user_question.dll` | `pi-ext-ask-user-question.exe` |
 
-该插件的 Cargo 包名是 `pi-ext-ask-user-question`。现有可执行合集的文件名是 `pi-rust-ext`，Windows 下是 `pi-rust-ext.exe`。如果用户明确要求自定义合集且未指定名称，沿用 `pi-rust-ext` 作为产物基名，并按上表的平台规则生成文件名，例如 macOS 动态库为 `libpi_rust_ext.dylib`。
+该插件的 Cargo 包名是 `pi-ext-ask-user-question`。现有可执行合集的文件名是 `pi-rust-ext`，Windows 下是 `pi-rust-ext.exe`。如果用户明确要求自定义合集且未指定名称，沿用 `pi-rust-ext` 作为产物基名，并按上表的平台规则生成文件名，例如 macOS 动态库为 `pi_rust_ext.dylib`。
 
 ## 构建方式
 
@@ -28,7 +28,8 @@
 
 - 独立动态库使用 `cargo build --release --locked -p pi-ext-todo --lib --features abi`。当前工作区需要显式开启 `abi`。只为本次要输出动态库的插件开启该特性，作为 Rust 依赖链接的插件使用 `rlib`。
 - 独立可执行文件复用插件已有的 `src/main.rs` 和二进制目标。如果缺少入口，临时生成 `src/main.rs` 以调用插件库入口，例如 `fn main() -> std::process::ExitCode { pi_ext_todo::main() }`，并按需临时配置同名二进制目标。入口就绪后执行 `cargo build --release --locked -p pi-ext-todo --bin pi-ext-todo`。
-- 用户要求构建全部插件时，选择 `extensions/` 下的插件包，逐个构建或使用多个 `-p` 参数批量构建。每个插件仍须产出独立文件，ABI 特性会因插件间依赖而传播时分开构建。
+- 构建 `subscription-router` 和 `workflows` 的默认产物时，按上述规则准备入口。缺少 `src/main.rs` 时，分别生成调用 `pi_ext_subscription_router::main()` 和 `pi_ext_workflows::main()` 的临时入口。随后分别执行 `cargo build --release --locked -p pi-ext-subscription-router --bin pi-ext-subscription-router` 和 `cargo build --release --locked -p pi-ext-workflows --bin pi-ext-workflows`，构建结束后按临时文件清理规则处理。
+- 用户要求构建全部插件时，按各插件的默认产物类型构建，选用相同构建方式的插件可以使用多个 `-p` 参数批量构建。每个插件仍须产出独立文件，ABI 特性会因插件间依赖而传播时分开构建。
 - 用户要求现有可执行合集时，执行 `cargo build --release --locked -p pi-rust-ext`。用户指定合集成员或要求动态库合集时，按需使用临时包装项目和统一入口，只链接指定插件。合集构建与各插件开启 `abi` 的构建分开执行，由合集入口负责导出所需的 C ABI 或提供可执行入口。
 
 ## 产物校验
@@ -39,5 +40,5 @@
 
 安装独立插件时，将产物默认放在代理目录的 `extensions/<插件 ID>/` 下，与 `package.json` 同目录。清单的 `name` 使用插件 ID。按目标平台填写产物相对路径，并在替换已安装插件时保留现有参数和启用状态。
 
-- 动态库在 `pi.extensions` 中登记，例如 `{"name":"ask-user-question","pi":{"extensions":["./libpi_ext_ask_user_question.dylib"]}}`。
+- 动态库在 `pi.extensions` 中登记，例如 `{"name":"ask-user-question","pi":{"extensions":["./pi_ext_ask_user_question.dylib"]}}`。
 - 可执行文件在 `pi.native` 中登记，例如 `{"name":"ask-user-question","pi":{"native":[{"command":"./pi-ext-ask-user-question"}]}}`。Windows 路径包含 `.exe`。
