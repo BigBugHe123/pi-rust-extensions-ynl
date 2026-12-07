@@ -14,7 +14,6 @@ path = "src/main.rs"
 [dependencies]
 pi-ext-compactor = { path = "../../extensions/compactor" }
 pi-ext-observational-memory = { path = "../../extensions/observational-memory" }
-pi-ext-subscription-router = { path = "../../extensions/subscription-router" }
 pi-ext-lens = { path = "../../extensions/lens" }
 pi-ext-typesafe = { path = "../../extensions/typesafe" }
 pi-ext-background-tasks = { path = "../../extensions/background-tasks" }

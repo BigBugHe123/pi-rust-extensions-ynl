@@ -394,20 +394,6 @@
         "memory",
         "compaction"
       ]
-    },
-    {
-      "name": "subscription-router",
-      "displayName": "订阅账号路由",
-      "description": "为 ChatGPT Codex 和 Anthropic 的多个订阅账号按请求选路。支持手动、填满、阈值和均衡策略，以及故障转移、Codex 用量重置、提供方回退和 router/<profile> 虚拟模型。",
-      "version": "0.5.28",
-      "args": [
-        "subscription-router"
-      ],
-      "tags": [
-        "providers",
-        "oauth",
-        "routing"
-      ]
     }
   ]
 }

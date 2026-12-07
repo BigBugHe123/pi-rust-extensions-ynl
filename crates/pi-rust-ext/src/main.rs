@@ -7,7 +7,6 @@ type Extension = (&'static str, fn() -> ExitCode);
 const EXTENSIONS: &[Extension] = &[
     ("compactor", pi_ext_compactor::main),
     ("observational-memory", pi_ext_observational_memory::main),
-    ("subscription-router", pi_ext_subscription_router::main),
     ("lens", pi_ext_lens::main),
     ("typesafe", pi_ext_typesafe::main),
     ("background-tasks", pi_ext_background_tasks::main),

@@ -1079,25 +1079,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pi-ext-subscription-router"
-version = "0.5.28"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "pi-ext-abi",
- "pi-ext-e2e",
- "pi-ext-sdk",
- "rand 0.8.8",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
-]
-
-[[package]]
 name = "pi-ext-timers"
 version = "0.5.28"
 dependencies = [
@@ -1210,7 +1191,6 @@ dependencies = [
  "pi-ext-ssh",
  "pi-ext-statusline",
  "pi-ext-subagents",
- "pi-ext-subscription-router",
  "pi-ext-timers",
  "pi-ext-todo",
  "pi-ext-tool-results",
