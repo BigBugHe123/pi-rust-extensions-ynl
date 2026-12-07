@@ -93,11 +93,18 @@ extension must target the same OS and architecture. On Linux, use a dynamically
 linked host and the same libc for both builds.
 
 For a local install, place the library and its `package.json` under the host's
-agent directory at `extensions/todo/`. Name the library explicitly in the
-manifest, for example on macOS:
+agent directory at `extensions/todo/`. The Extensions page in Paseo displays
+the manifest's top-level `description` beneath the plugin name. Use the
+extension's summary in `marketplace.json` when preparing a local manifest.
+Marketplace installs copy this field into the manifest automatically. This
+manifest names the macOS library.
 
 ```json
-{"name":"todo","pi":{"extensions":["./libpi_ext_todo.dylib"]}}
+{
+  "name": "todo",
+  "description": "Organize tasks into phases with dependencies and show their progress.",
+  "pi": {"extensions": ["./libpi_ext_todo.dylib"]}
+}
 ```
 
 Build the marketplace bundle with the default Cargo features. When building a

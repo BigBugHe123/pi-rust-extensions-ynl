@@ -4,6 +4,12 @@
 - 其他插件默认编译为带 C ABI 导出的动态库（`cdylib`）。用户明确指定产物类型时，按其要求构建。
 - 默认独立构建，每个插件各自产出一个动态库或可执行文件。只有用户明确要求编译成合集时，才将指定插件合并为一个产物。合集的产物类型遵循上述约定。
 
+## 安装版文案汉化
+
+- 编译安装插件时，将插件注册的展示文案临时译为简体中文，包括 `command` 说明、已注册方法和工具的描述、显示标签、参数说明、补全提示和其他面向用户的文本。翻译限于文案字段，命令名、方法名、工具名、参数键和枚举值沿用原值。
+- 插件在运行时显示的 UI 交互文案也要译为简体中文，包括弹窗和确认对话框的标题、正文、按钮和选项，以及输入提示、校验错误、操作反馈和通知。
+- 优先在临时源码副本中汉化并构建。安装后验证插件可以加载，检查注册文案和实际弹出的交互提示是否显示为中文，随即清理临时翻译文件、脚本和源码副本。若直接修改了工作区，按下节规则只撤销本次汉化和构建引入的源码改动。保留已构建和安装的中文版产物。
+
 ## 临时生成项目文件与清理（所有构建方式）
 
 - 编译所需的项目文件不存在时，在构建前按需动态生成。例如，独立可执行插件缺少 `src/main.rs` 时生成入口文件，缺少二进制目标配置时临时补充 `Cargo.toml`，需要包装项目时临时生成它的 `Cargo.toml`、`src/main.rs` 或 `src/lib.rs`。
@@ -38,7 +44,7 @@
 
 ## 安装清单
 
-安装独立插件时，将产物默认放在代理目录的 `extensions/<插件 ID>/` 下，与 `package.json` 同目录。清单的 `name` 使用插件 ID。按目标平台填写产物相对路径，并在替换已安装插件时保留现有参数和启用状态。
+安装独立插件时，将产物默认放在代理目录的 `extensions/<插件 ID>/` 下，与 `package.json` 同目录。清单的 `name` 使用插件 ID，顶层 `description` 参考 `marketplace.json` 中对应插件的用途说明并使用简体中文。按目标平台填写产物相对路径，并在替换已安装插件时保留现有参数和启用状态。
 
-- 动态库在 `pi.extensions` 中登记，例如 `{"name":"ask-user-question","pi":{"extensions":["./pi_ext_ask_user_question.dylib"]}}`。
-- 可执行文件在 `pi.native` 中登记，例如 `{"name":"ask-user-question","pi":{"native":[{"command":"./pi-ext-ask-user-question"}]}}`。Windows 路径包含 `.exe`。
+- 动态库在 `pi.extensions` 中登记，例如 `{"name":"ask-user-question","description":"向用户发起结构化问卷。","pi":{"extensions":["./pi_ext_ask_user_question.dylib"]}}`。
+- 可执行文件在 `pi.native` 中登记，例如 `{"name":"workflows","description":"编排和执行多步骤工作流。","pi":{"native":[{"command":"./pi-ext-workflows"}]}}`。Windows 路径包含 `.exe`。
