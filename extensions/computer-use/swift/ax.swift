@@ -144,8 +144,6 @@ func semanticStep(_ op: String, _ step: JSON, _ base: JSON) throws -> String {
     case "setText":
         let text = (step["text"] as? String) ?? ""
         status = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFString)
-    case "focus":
-        status = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     default:
         throw HelperError(message: "Unknown semantic action '\(op)'")
     }

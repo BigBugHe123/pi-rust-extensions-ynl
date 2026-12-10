@@ -160,21 +160,28 @@ async fn page_look_and_act_over_cdp() {
 
     let log = log.lock().unwrap();
     let replacement = &log[replacement_start..];
-    assert!(
-        replacement[0]["params"]["expression"]
-            .as_str()
-            .unwrap()
-            .contains("window.__piCuNodes?.[1]")
+    let first_move = replacement
+        .iter()
+        .find(|call| call["params"]["type"] == "mouseMoved")
+        .unwrap();
+    assert!(first_move["params"]["x"].as_f64().unwrap() > 300.0);
+    let input_order: Vec<_> = replacement
+        .iter()
+        .filter_map(|call| {
+            let params = &call["params"];
+            match (params["type"].as_str(), params["text"].as_str()) {
+                (Some("mouseReleased"), _) => Some("click"),
+                (Some("rawKeyDown"), _) if params["key"] == "Backspace" => Some("clear"),
+                (_, Some(text)) => Some(text),
+                _ => None,
+            }
+        })
+        .collect();
+    assert_eq!(input_order, ["click", "中", "😀", "click", "clear"]);
+    assert_eq!(
+        rt.page_pointers().get(&(port, "P1".into())),
+        Some(&(35.0, 20.0))
     );
-    assert_eq!(replacement[1]["params"], json!({ "text": "中" }));
-    assert_eq!(replacement[2]["params"], json!({ "text": "😀" }));
-    assert!(
-        replacement[3]["params"]["expression"]
-            .as_str()
-            .unwrap()
-            .contains("window.__piCuNodes?.[1]")
-    );
-    assert_eq!(replacement[4]["params"]["key"], "Backspace");
 
     let methods: Vec<&str> = log.iter().map(|r| r["method"].as_str().unwrap()).collect();
     assert_eq!(

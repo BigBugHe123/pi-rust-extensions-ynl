@@ -97,13 +97,7 @@ impl Planner<'_> {
         self.semantic_tree && flag && !node.picture_only
     }
 
-    fn focus(&self, reference: &str) -> Result<Step, String> {
-        let node = self.node(reference)?;
-        if self.semantic(node, node.can_focus) {
-            return Ok(Step::Focus {
-                path: node.path.clone(),
-            });
-        }
+    fn click_to_focus(&self, node: &Node) -> Result<Step, String> {
         let (x, y) = self.center(node)?;
         Ok(Step::Click {
             x,
@@ -163,7 +157,7 @@ impl Planner<'_> {
                     });
                 } else {
                     let select = if self.mac { "cmd" } else { "ctrl" };
-                    out.push(self.focus(reference)?);
+                    out.push(self.click_to_focus(node)?);
                     out.push(Step::Keys {
                         keys: vec![select.into(), "a".into()],
                     });
@@ -178,7 +172,7 @@ impl Planner<'_> {
             }
             "typeText" | "keypress" => {
                 if let Some(reference) = reference {
-                    out.push(self.focus(reference)?);
+                    out.push(self.click_to_focus(self.node(reference)?)?);
                 }
                 if action.action == "typeText" {
                     out.push(Step::Type {

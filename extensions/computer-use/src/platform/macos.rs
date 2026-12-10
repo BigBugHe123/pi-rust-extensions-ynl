@@ -91,7 +91,6 @@ pub fn step_json(step: &Step) -> Value {
     match step {
         Step::Press { path } => json!({ "op": "press", "path": path }),
         Step::SetText { path, text } => json!({ "op": "setText", "path": path, "text": text }),
-        Step::Focus { path } => json!({ "op": "focus", "path": path }),
         Step::Click {
             x,
             y,

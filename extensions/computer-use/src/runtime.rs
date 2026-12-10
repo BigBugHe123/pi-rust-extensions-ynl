@@ -27,10 +27,10 @@ pub struct Runtime {
     loaded: Mutex<Loaded>,
     browser: Mutex<Option<Managed>>,
     page_pointers: Mutex<PagePointers>,
+    pub desktop_pointer: Mutex<Option<Position>>,
     input_cadence: Mutex<InputCadence>,
     pub live: tokio::sync::Mutex<()>,
     trust_noted: AtomicBool,
-    input_allowed: AtomicBool,
 }
 
 pub type Shared = Arc<Runtime>;
@@ -59,15 +59,6 @@ impl Runtime {
 
     pub fn page_pointers(&self) -> MutexGuard<'_, PagePointers> {
         lock(&self.page_pointers)
-    }
-
-    /// True after the user allowed desktop input in this session.
-    pub fn input_allowed(&self) -> bool {
-        self.input_allowed.load(Ordering::SeqCst)
-    }
-
-    pub fn set_input_allowed(&self, allowed: bool) {
-        self.input_allowed.store(allowed, Ordering::SeqCst);
     }
 
     pub fn config(&self) -> Config {

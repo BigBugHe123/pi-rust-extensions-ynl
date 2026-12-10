@@ -246,26 +246,3 @@ async fn desktop_input_is_refused_without_ui() {
     );
     host.finish().await.unwrap();
 }
-
-#[tokio::test]
-async fn desktop_input_asks_once_and_honors_decline() {
-    let mut host = TestHost::start(extension());
-    host.initialize().await;
-    restore_state(&mut host).await;
-    host.request(2, "tool.execute", execute("c2", "act_ui", press_save()))
-        .await;
-    let (id, params) = host.expect_request("ui.confirm").await;
-    assert_eq!(params["title"], "Allow desktop input?");
-    assert!(
-        params["message"].as_str().unwrap().contains("Notes"),
-        "{params}"
-    );
-    host.answer(&id, json!(false)).await;
-    let response = host.expect_response(2).await;
-    assert_eq!(response["result"]["isError"], true);
-    assert!(
-        text(&response).starts_with("Desktop input is not allowed in this session."),
-        "{response}"
-    );
-    host.finish().await.unwrap();
-}

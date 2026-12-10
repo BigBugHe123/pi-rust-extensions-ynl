@@ -54,9 +54,6 @@ pub enum Step {
         path: Vec<usize>,
         text: String,
     },
-    Focus {
-        path: Vec<usize>,
-    },
     Click {
         x: f64,
         y: f64,
@@ -89,10 +86,7 @@ pub enum Step {
 
 impl Step {
     pub fn is_semantic(&self) -> bool {
-        matches!(
-            self,
-            Self::Press { .. } | Self::SetText { .. } | Self::Focus { .. }
-        )
+        matches!(self, Self::Press { .. } | Self::SetText { .. })
     }
 
     pub fn has_approach(&self) -> bool {

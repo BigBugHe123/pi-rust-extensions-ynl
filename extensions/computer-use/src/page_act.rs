@@ -176,6 +176,8 @@ async fn mouse_down(page: &mut Page, at: Position, button: &str, count: u32) -> 
 
 struct Pointer<'a> {
     last: Option<Position>,
+    rt: &'a Runtime,
+    key: Option<(u16, String)>,
     viewport: Rect,
     cancel: &'a CancellationToken,
 }
@@ -184,6 +186,9 @@ impl Pointer<'_> {
     async fn move_to(&mut self, page: &mut Page, at: Position, button: &str) -> Result<()> {
         mouse(page, "mouseMoved", at, button, 0).await?;
         self.last = Some(at);
+        if let Some(key) = &self.key {
+            self.rt.page_pointers().insert(key.clone(), at);
+        }
         Ok(())
     }
 
@@ -311,6 +316,18 @@ async fn click_point(
     Ok(Some(landing))
 }
 
+async fn click_to_focus(page: &mut Page, pointer: &mut Pointer<'_>, index: usize) -> Result<()> {
+    let center = center(page, index).await?;
+    let at = click_point(page, pointer, Some(index), center, Some(0.0))
+        .await?
+        .ok_or_else(|| Error::msg("The target moved or is covered. Observe the page again."))?;
+    if pointer.cancel.is_cancelled() {
+        return Err(Error::msg("Operation aborted."));
+    }
+    mouse_down(page, at, "left", 1).await?;
+    mouse(page, "mouseReleased", at, "left", 1).await
+}
+
 fn point(base: &Observation, x: f64, y: f64) -> Result<(f64, f64)> {
     let capture = &base.capture;
     if capture.width == 0
@@ -380,14 +397,13 @@ async fn one(
             mouse(page, "mouseReleased", at, button, count).await
         }
         ("setText", Some(i)) => {
+            click_to_focus(page, pointer, i).await?;
             // Restored observations can refer to nodes installed by an older helper.
             let script = format!(
                 r#"(() => {{
                     const el = window.__piCuNodes?.[{i}];
                     if (!el?.isConnected) throw new Error("Browser element is stale. Observe the page again.");
                     if (!el.isContentEditable && (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.disabled || el.readOnly)) return false;
-                    el.scrollIntoView({{ block: "center", inline: "center" }});
-                    el.focus();
                     if (el.getRootNode().activeElement !== el) return false;
                     if (el.isContentEditable) {{
                         const selection = el.ownerDocument.getSelection();
@@ -413,7 +429,13 @@ async fn one(
         ("setText", None) => Err(Error::msg("setText requires an editable ref.")),
         ("typeText" | "keypress", focus) => {
             if let Some(i) = focus {
-                page.evaluate(&format!("window.__piCu.focus({i})")).await?;
+                click_to_focus(page, pointer, i).await?;
+                let focused = page.evaluate(&format!(
+                    "(() => {{ const el = window.__piCuNodes?.[{i}]; return !!el && el.getRootNode().activeElement === el; }})()"
+                )).await?;
+                if focused != json!(true) {
+                    return Err(Error::msg("Could not focus the browser element."));
+                }
             }
             if action.action == "keypress" {
                 return keys(
@@ -435,6 +457,7 @@ async fn one(
                 Some(i) => center(page, i).await?,
                 None => base.target.frame_points.center(),
             };
+            pointer.glide_to(page, at, 0.0).await?;
             let delta = |v: Option<f64>| v.unwrap_or(0.0).clamp(-10_000.0, 10_000.0);
             let params = json!({ "type": "mouseWheel", "x": at.0, "y": at.1, "deltaX": delta(action.scroll_x), "deltaY": delta(action.scroll_y) });
             page.call("Input.dispatchMouseEvent", params)
@@ -505,6 +528,8 @@ pub async fn act(
         last: key
             .as_ref()
             .and_then(|key| rt.page_pointers().get(key).copied()),
+        rt,
+        key,
         viewport: base.target.frame_points,
         cancel,
     };
@@ -527,9 +552,6 @@ pub async fn act(
                 break;
             }
         }
-    }
-    if let (Some(key), Some(position)) = (key, pointer.last) {
-        rt.page_pointers().insert(key, position);
     }
     Ok(outcomes)
 }

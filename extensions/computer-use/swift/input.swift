@@ -164,7 +164,7 @@ func act(_ args: JSON) throws -> JSON {
                 if index + 1 < motion.count { try movePointer(point(sample)) }
             }
             switch op {
-            case "press", "setText", "focus": _ = try semanticStep(op, step, args)
+            case "press", "setText": _ = try semanticStep(op, step, args)
             case "click": try click(step)
             case "move": try movePointer(point(step))
             case "drag": try drag(step)

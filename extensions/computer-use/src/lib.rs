@@ -131,7 +131,6 @@ pub fn extension() -> Extension {
         let rt = rt.clone();
         ext = ext.on(event, move |ev: EventCtx| {
             if event == "session_start" {
-                rt.set_input_allowed(false);
                 rt.page_pointers().clear();
             }
             replay(rt.clone(), ev)

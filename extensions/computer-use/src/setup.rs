@@ -25,28 +25,6 @@ const KINDS: [(&str, &str, &str); 2] = [
     ),
 ];
 
-pub const INPUT_NEEDS_UI: &str = "act_ui needs an interactive session: pi-computer-use asks once per session before it sends mouse and keyboard input to the desktop. Start pi in interactive mode.";
-pub const INPUT_DECLINED: &str =
-    "Desktop input is not allowed in this session. Call act_ui again to be asked again.";
-
-/// Asks once per session before the first desktop input action; refuses without a UI.
-pub async fn confirm_input(host: &Host, allowed: bool, app: &str, window: &str) -> Result<()> {
-    if allowed {
-        return Ok(());
-    }
-    if !host.has_ui() {
-        return Err(Error::msg(INPUT_NEEDS_UI));
-    }
-    let message = format!(
-        "The agent wants to send mouse and keyboard input to {app} ({window}). Allow desktop input for the rest of this session?"
-    );
-    if host.confirm("Allow desktop input?", &message).await? {
-        Ok(())
-    } else {
-        Err(Error::msg(INPUT_DECLINED))
-    }
-}
-
 pub fn non_interactive_error() -> String {
     format!(
         "pi-computer-use setup requires an interactive session. Start pi in interactive mode. {GRANT}"

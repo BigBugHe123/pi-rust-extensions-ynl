@@ -10,7 +10,7 @@ use crate::outline::Node;
 use crate::platform::linux::{self, Capturer};
 use crate::platform::run::{helper_result, run, run_ok};
 use crate::platform::{Cmd, Step, jpeg_size, macos};
-use crate::runtime::input_pause;
+use crate::runtime::{Runtime, input_pause};
 use crate::state::{Root, Target};
 
 const SHORT: Duration = Duration::from_secs(15);
@@ -187,13 +187,34 @@ impl Backend {
     }
 
     /// Runs the steps; returns one outcome object per attempted step.
-    pub async fn act(&self, target: &Target, steps: &[Step]) -> Result<Vec<Value>> {
-        let outcomes = self.act_steps(target, steps).await;
+    pub async fn act(&self, rt: &Runtime, target: &Target, steps: &[Step]) -> Result<Vec<Value>> {
+        let follows_pointer = steps.iter().any(Step::has_approach);
+        let cursor = if follows_pointer {
+            self.pointer_position().await.or_else(|| {
+                *rt.desktop_pointer
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner())
+            })
+        } else {
+            None
+        };
+        let outcomes = self.act_steps(target, steps, cursor).await;
         let failed = outcomes
             .as_ref()
             .map_or(true, |list| list.iter().any(|o| o["outcome"] != "worked"));
         if failed {
             self.release().await;
+        }
+        if follows_pointer || steps.iter().any(|step| matches!(step, Step::Click { .. })) {
+            let probe = Self {
+                cancel: CancellationToken::new(),
+                ..self.clone()
+            };
+            if let Some(position) = probe.pointer_position().await {
+                *rt.desktop_pointer
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner()) = Some(position);
+            }
         }
         outcomes
     }
@@ -212,12 +233,12 @@ impl Backend {
         let _ = run(&cmd, RELEASE, &fresh).await;
     }
 
-    async fn act_steps(&self, target: &Target, steps: &[Step]) -> Result<Vec<Value>> {
-        let mut cursor = if steps.iter().any(Step::has_approach) {
-            self.pointer_position().await
-        } else {
-            None
-        };
+    async fn act_steps(
+        &self,
+        target: &Target,
+        steps: &[Step],
+        mut cursor: Option<Position>,
+    ) -> Result<Vec<Value>> {
         if self.cancel.is_cancelled() {
             return Err(Error::msg("Operation aborted."));
         }

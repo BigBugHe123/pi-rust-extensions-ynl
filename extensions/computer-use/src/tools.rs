@@ -126,11 +126,11 @@ impl Live<'_> {
         let outcomes = if base.target.page_id.is_some() {
             crate::page_act::act(self.rt, &base, &args.actions, self.cancel).await?
         } else {
-            let allowed = self.rt.input_allowed();
-            let target = &base.target;
-            crate::setup::confirm_input(self.host, allowed, &target.app, &target.window_title)
-                .await?;
-            self.rt.set_input_allowed(true);
+            if !self.host.has_ui() {
+                return Err(Error::msg(
+                    "act_ui needs an interactive session to control the desktop. Start pi in interactive mode.",
+                ));
+            }
             let backend = crate::setup::ensure_ready(self.host, self.cancel).await?;
             let mac = matches!(backend.kind, Kind::MacOs { .. });
             let planner = Planner {
@@ -141,7 +141,7 @@ impl Live<'_> {
             };
             let steps = planner.plan(&args.actions).map_err(Error::msg)?;
             self.rt.wait_for_input(self.cancel).await?;
-            let result = backend.act(&base.target, &steps).await;
+            let result = backend.act(self.rt, &base.target, &steps).await;
             self.rt.finish_input();
             result?
         };

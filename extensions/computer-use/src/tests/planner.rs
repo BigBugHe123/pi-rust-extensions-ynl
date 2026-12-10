@@ -145,16 +145,35 @@ fn planner_maps_actions_to_steps() {
         action(json!({ "action": "typeText", "ref": "@e3", "text": "x" })),
         action(json!({ "action": "keypress", "keys": ["cmd+s"] })),
     ];
+    let typing_steps = planner(false, true).plan(&typing).unwrap();
+    let (x, y) = observed
+        .outline
+        .root
+        .find("@e3")
+        .unwrap()
+        .frame
+        .unwrap()
+        .center();
     assert_eq!(
-        planner(false, true).plan(&typing).unwrap(),
+        typing_steps,
         [
             Step::Activate,
-            Step::Focus { path: vec![1] },
+            Step::Click {
+                x,
+                y,
+                button: "left".into(),
+                count: 1,
+                correction: Some(0.0),
+            },
             Step::Type { text: "x".into() },
             Step::Keys {
                 keys: vec!["cmd".into(), "s".into()]
             }
         ]
     );
+    let mut cursor = Some((x + 100.0, y));
+    assert!(typing_steps[1].has_approach());
+    assert!(!typing_steps[1].approach(&mut cursor).is_empty());
+    assert_eq!(cursor, Some((x, y)));
     assert!(planner(false, true).plan(&[]).is_err());
 }

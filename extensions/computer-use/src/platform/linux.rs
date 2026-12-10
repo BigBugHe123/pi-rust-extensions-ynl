@@ -181,7 +181,7 @@ pub fn step(window_id: i64, step: &Step) -> Result<Vec<Cmd>, String> {
     let s = |v: &[&str]| v.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
     let mv = |px_: f64, py: f64| x(vec!["mousemove".into(), "--sync".into(), px(px_), px(py)]);
     Ok(match step {
-        Step::Press { .. } | Step::SetText { .. } | Step::Focus { .. } => {
+        Step::Press { .. } | Step::SetText { .. } => {
             return Err(
                 "Linux has no accessibility tree in pi-rust; use coordinate actions.".into(),
             );
